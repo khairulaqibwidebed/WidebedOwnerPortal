@@ -8,7 +8,7 @@
       <header class="top">
         <img src="/logo.png" alt="" class="logo" />
         <div class="ttl">{{ $route.meta.title }}</div>
-        <div class="brand desk">Widebed Owner</div>
+        <div class="brand desk">PMS-Assist</div>
         <nav class="topnav" ref="topnav">
           <span class="nav-ind" :class="{ ready: ind.ready }" v-show="ind.show" :style="{ transform: `translateX(${ind.x}px)`, width: ind.w + 'px' }" aria-hidden="true"></span>
           <router-link v-for="(t, i) in tabs" :key="t.to" :to="t.to" :title="t.label" :class="{ on: i === idx }"><span class="ico" v-html="t.icon"></span><span>{{ t.label }}</span></router-link>
@@ -18,6 +18,21 @@
       <nav class="tabbar" :style="{ '--i': idx }">
         <span class="tab-ind" v-show="idx >= 0" aria-hidden="true"></span>
         <router-link v-for="(t, i) in tabs" :key="t.to" :to="t.to" :class="{ on: i === idx }"><span class="ico" v-html="t.icon"></span><span>{{ t.short || t.label }}</span></router-link>
+      </nav>
+    </template>
+    <!-- 2 Dec 2026: Tenant pages (/t/...): My stay, Cleaning (Stage 2). Bills and Report a problem come later. -->
+    <template v-else-if="inTenant">
+      <header class="top">
+        <img src="/logo.png" alt="" class="logo" />
+        <div class="ttl">{{ $route.meta.title }}</div>
+        <div class="brand desk">PMS-Assist</div>
+        <nav class="topnav">
+          <router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span class="ico" v-html="t.icon"></span><span>{{ t.label }}</span></router-link>
+        </nav>
+      </header>
+      <main class="page"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
+      <nav class="tabbar">
+        <router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span class="ico" v-html="t.icon"></span><span>{{ t.label }}</span></router-link>
       </nav>
     </template>
     <main v-else class="page narrow"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
@@ -32,6 +47,10 @@ const I = p => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stro
 export default {
   data() {
     return { configured, online: navigator.onLine, update: null, dir: 'fade', ind: { x: 0, w: 0, show: false, ready: false },
+      tenantTabs: [
+        { to: '/t/stay', label: 'My stay', icon: I('<path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-7h6v7"/>') },
+        { to: '/t/cleaning', label: 'Cleaning', icon: I('<path d="M4 20h16"/><path d="M7 20l2-9h6l2 9"/><path d="M12 11V3"/>') }
+      ],
       tabs: [
         { to: '/units', label: 'Property and Units', short: 'Units', icon: I('<path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-7h6v7"/>') },
         { to: '/stays', label: 'Check-ins', short: 'Stays', icon: I('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>') },
@@ -42,7 +61,8 @@ export default {
   },
   computed: {
     ready() { return session.ready; },
-    inApp() { return !!session.user && session.verified && !this.$route.meta.gate; },
+    inApp() { return !!session.user && session.verified && !this.$route.meta.gate && !this.$route.meta.tenant && !this.$route.meta.public; },
+    inTenant() { return !!this.$route.meta.tenant; },
     // Which main tab the page belongs to (a unit or a repair counts as its tab), -1 for pages like Terms
     idx() { const p = this.$route.path; return this.tabs.findIndex(t => p === t.to || p.startsWith(t.to + '/')); }
   },
