@@ -76,7 +76,7 @@
               <label>Time</label>
               <div class="cl-slots">
                 <button v-for="s in info.slots" :key="s.id" type="button" class="cl-slot" :class="{ on: f.slotId === s.id }" :disabled="!(freeOf(f.date, s.id) > 0)" :aria-pressed="String(f.slotId === s.id)" @click="f.slotId = s.id">
-                  <b>{{ s.label }}</b><span>{{ freeOf(f.date, s.id) > 0 ? (s.time || 'Available') : 'Full' }}</span>
+                  <b>{{ s.label }}</b><span>{{ isCurrent(f.date, s.id) ? 'Your current time' : freeOf(f.date, s.id) > 0 ? (s.time || 'Available') : 'Full' }}</span>
                 </button>
               </div>
             </template>
@@ -128,7 +128,7 @@ export default {
     r() { return this.info?.request || null; },
     // { date: { slotId: free } } and the days with at least one free session
     free() { return Object.fromEntries((this.info?.days || []).map(x => [x.date, x.slots])); },
-    pickable() { return (this.info?.days || []).filter(x => Object.values(x.slots).some(n => n > 0)).map(x => x.date); },
+    pickable() { return (this.info?.days || []).filter(x => Object.keys(x.slots).some(s => this.freeOf(x.date, s) > 0)).map(x => x.date); },
     months() { const d = this.info?.days || []; if (!d.length) return []; const out = []; for (let m = d[0].date.slice(0, 7); m <= d[d.length - 1].date.slice(0, 7); m = addD(m + '-28', 7).slice(0, 7)) out.push(m); return out; },
     monthTitle() { const m = this.months[this.page]; return m ? `${MONTH[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}` : ''; },
     cells() {
@@ -152,7 +152,9 @@ export default {
       if (!r.paid) return a + 'QR, after it is accepted';
       return a + (r.payStatus === 'Checked' ? 'Paid by QR' : 'Paid by QR, being checked');
     },
-    freeOf(d, s) { return this.free[d]?.[s] || 0; },
+    // 2 Dec 2026: when changing, the cleaning's own day and time can't be picked again (rejected ones may pick it)
+    isCurrent(d, s) { const r = this.r; return this.mode === 'change' && !!r && ['pending', 'assigned'].includes(r.status) && r.date === d && r.slotId === s; },
+    freeOf(d, s) { return this.isCurrent(d, s) ? 0 : this.free[d]?.[s] || 0; },
     pickDay(d) { this.f.date = d; if (!(this.freeOf(d, this.f.slotId) > 0)) this.f.slotId = ''; },
     apply(info) {
       this.info = info;

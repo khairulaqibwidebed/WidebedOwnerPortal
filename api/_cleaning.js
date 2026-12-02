@@ -235,7 +235,9 @@ export async function requestCleaning(b, body) {
 export async function changeCleaning(b, body) {
   const c = await ctx(b), r = c.cur;
   if (!canChange(r)) throw new HttpError(400, 'This cleaning can no longer be changed here (24 hours before it starts). Please contact Widebed.');
-  const date = String(body.date || ''), slot = await checkPick(c, b, date, String(body.slotId || ''), r.id);
+  const date = String(body.date || ''), slotId = String(body.slotId || '');
+  if (OPEN.includes(r.status) && date === r.date && slotId === r.slotId) throw new HttpError(400, 'That is already the day and time of your cleaning. Please choose a different one.');
+  const slot = await checkPick(c, b, date, slotId, r.id);
   const t = await getDocTimed(c.k, `cleaningRequests/${r.id}`);
   const writes = [{ path: `cleaningRequests/${r.id}`, mask: true, updateTime: t.updateTime, now: ['updatedAt'],
     data: { date, slotId: slot.id, slotLabel: String(slot.label).slice(0, 40), slotTime: String(slot.time || '').slice(0, 60), status: 'pending',
