@@ -35,9 +35,16 @@
               <div class="cl-qr-amt">{{ rm(r.amount) }}</div>
               <div class="hint center">to {{ info.pay.accountName || 'Widebed' }}</div>
               <a class="btn ghost small" :href="info.pay.qr" :download="'Widebed-QR' + qrExt">Save QR</a>
-              <ol class="cl-steps"><li>Scan the QR with your banking app, or save it and pick it from your gallery.</li><li>Pay exactly {{ rm(r.amount) }}.</li><li>Upload the screenshot of your payment below.</li></ol>
-              <label class="btn block" :class="{ 'is-busy': up.busy }" for="clSlip">{{ up.busy ? `Uploading… ${up.pct}%` : 'Upload payment screenshot' }}</label>
+              <ol class="cl-steps"><li>Scan the QR with your banking app, or save it and pick it from your gallery.</li><li>Pay exactly {{ rm(r.amount) }}.</li><li>Choose the screenshot of your payment, then press Confirm payment.</li></ol>
+              <!-- 2 Dec 2026: pick the screenshot first; Confirm payment only works once one is picked -->
+              <label class="btn ghost block" :class="{ disabled: up.busy }" for="clSlip">{{ up.file ? 'Choose a different screenshot' : 'Choose payment screenshot' }}</label>
               <input id="clSlip" type="file" accept="image/*,application/pdf" hidden :disabled="up.busy" @change="pickSlip" />
+              <div class="cl-slip" v-if="up.file">
+                <img v-if="up.preview" :src="up.preview" alt="Your payment screenshot" />
+                <span>{{ up.file.name }}</span>
+              </div>
+              <button type="button" class="btn block" :class="{ 'is-busy': up.busy }" :disabled="!up.file || up.busy" @click="confirmPay">{{ up.busy ? `Sending… ${up.pct}%` : 'Confirm payment' }}</button>
+              <p class="hint" v-if="!up.file">Choose the screenshot of your payment first.</p>
               <div class="err pop" v-if="up.error">{{ up.error }}</div>
             </template>
             <p class="hint" v-else>The QR is not available right now. Please contact Widebed.</p>
@@ -116,7 +123,7 @@ const blank = () => ({ date: '', slotId: '', typeId: '', payMethod: 'cash', phon
 
 export default {
   components: { Loader, ConfirmDialog },
-  data() { return { DOW, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, busy: false, formErr: '', msg: '', ask: false, up: { busy: false, pct: 0, error: '' }, rm }; },
+  data() { return { DOW, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, busy: false, formErr: '', msg: '', ask: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
   computed: {
     r() { return this.info?.request || null; },
     // { date: { slotId: free } } and the days with at least one free session
@@ -133,6 +140,7 @@ export default {
     qrExt() { return /^data:image\/jpe?g/.test(this.info?.pay?.qr || '') ? '.jpg' : '.png'; }
   },
   mounted() { this.load(); },
+  unmounted() { if (this.up.preview) URL.revokeObjectURL(this.up.preview); },
   methods: {
     dayText(d) { return d ? `${DOWL[new Date(d + 'T00:00:00Z').getUTCDay()]}, ${+d.slice(8, 10)} ${MONTH[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : ''; },
     when: dateTime,
@@ -178,14 +186,20 @@ export default {
       return this.run('cleaningRequest', { ...f }, 'Cleaning requested. Widebed will confirm it soon.');
     },
     async cancel() { await this.run('cleaningCancel', {}, 'Cleaning cancelled.'); this.ask = false; },
-    // QR screenshot straight to Drive (the server opens the upload), then the payment is recorded
-    async pickSlip(e) {
+    // Keep the picked screenshot (with a preview) until Confirm payment
+    pickSlip(e) {
       const file = e.target.files?.[0]; e.target.value = '';
       const u = this.up; if (!file) return;
       u.error = '';
       if (!/^image\//.test(file.type) && file.type !== 'application/pdf') return (u.error = 'Choose a picture or PDF of your payment.');
       if (file.size > 10 * 1024 * 1024) return (u.error = 'That file is too big (10 MB at most).');
-      u.busy = true; u.pct = 0;
+      if (u.preview) URL.revokeObjectURL(u.preview);
+      u.file = file; u.preview = /^image\//.test(file.type) ? URL.createObjectURL(file) : '';
+    },
+    // QR screenshot straight to Drive (the server opens the upload), then the payment is recorded
+    async confirmPay() {
+      const u = this.up, file = u.file; if (!file || u.busy) return;
+      u.error = ''; u.busy = true; u.pct = 0;
       try {
         const s = await tcall('cleaningSlip', { name: file.name, mimeType: file.type, size: file.size });
         await new Promise((resolve, reject) => {
@@ -197,6 +211,8 @@ export default {
           x.send(file);
         });
         this.apply(await tcall('cleaningPaid', { payId: s.payId, month: s.month, sig: s.sig }));
+        if (u.preview) URL.revokeObjectURL(u.preview);
+        u.file = null; u.preview = '';
         this.msg = 'Payment received. Our team will check it.';
       } catch (err) {
         if (err.signedOut) return this.$router.replace({ path: '/login', query: { tab: 'tenant', note: err.code || 'signin' } });
@@ -213,6 +229,9 @@ export default {
 .cl-qr { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; justify-items: center; text-align: center; }
 .cl-qr-img { width: 220px; max-width: 80%; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
 .cl-qr-amt { font-size: 22px; font-weight: 700; color: var(--accent); }
+.cl-slip { display: grid; gap: 6px; justify-items: center; font-size: 13px; color: var(--mute); overflow-wrap: anywhere; }
+.cl-slip img { max-width: 160px; max-height: 220px; border-radius: 10px; border: 1px solid var(--line); }
+label.btn.disabled { opacity: .5; pointer-events: none; }
 .cl-steps { text-align: left; margin: 4px 0; padding-left: 20px; font-size: 14px; }
 .cl-amt { float: right; color: var(--accent); }
 .cal-bar { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; }
