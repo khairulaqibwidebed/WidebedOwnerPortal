@@ -83,9 +83,16 @@
             <template v-if="mode === 'new'">
               <template v-if="info.types.length > 1">
                 <label for="clType">Type of cleaning</label>
-                <select id="clType" v-model="f.typeId"><option value="">Choose one</option><option v-for="t in info.types" :key="t.id" :value="t.id">{{ t.label }}</option></select>
+                <select id="clType" v-model="f.typeId"><option value="">Choose one</option><option v-for="t in info.types" :key="t.id" :value="t.id">{{ t.label + addLabel(t) }}</option></select>
               </template>
-              <label>Payment <b v-if="info.pay && info.pay.amount != null" class="cl-amt">{{ rm(info.pay.amount) }}</b></label>
+              <!-- 2 Dec 2026: base (the unit's price) + the chosen type's price -->
+              <label>Payment <b v-if="total != null" class="cl-amt">{{ rm(total) }}</b></label>
+              <!-- 2 Dec 2026: how the price is made up: the unit's standard price, the chosen type's extra (if any), the total -->
+              <div class="cl-bill" v-if="total != null">
+                <div><span>Standard cleaning</span><span>{{ rm(info.pay.amount) }}</span></div>
+                <div v-if="chosenType && chosenType.add"><span>{{ chosenType.label }} ({{ chosenType.add > 0 ? 'extra' : 'less' }})</span><span>{{ (chosenType.add > 0 ? '+' : '-') + rm(Math.abs(chosenType.add)) }}</span></div>
+                <div class="cl-bill-total"><span>Total</span><b>{{ rm(total) }}</b></div>
+              </div>
               <div class="seg" :style="{ '--i': f.payMethod === 'qr' ? 1 : 0, '--n': 2 }">
                 <button type="button" :class="{ on: f.payMethod === 'cash' }" @click="f.payMethod = 'cash'">Cash</button>
                 <button type="button" :class="{ on: f.payMethod === 'qr' }" :disabled="!(info.pay && info.pay.qrOk)" @click="f.payMethod = 'qr'">QR{{ info.pay && info.pay.qrOk ? '' : ' (not available)' }}</button>
@@ -125,6 +132,14 @@ export default {
   components: { Loader, ConfirmDialog },
   data() { return { DOW, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, busy: false, formErr: '', msg: '', ask: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
   computed: {
+    // Price for the chosen type: the unit's base price + the type's price (never below RM0)
+    chosenType() { return (this.info?.types || []).find(x => x.id === this.f.typeId) || null; },
+    total() {
+      const base = this.info?.pay?.amount;
+      if (base == null) return null;
+      const t = (this.info.types || []).find(x => x.id === this.f.typeId);
+      return Math.max(0, Math.round((Number(base) + (Number(t?.add) || 0)) * 100) / 100);
+    },
     r() { return this.info?.request || null; },
     // { date: { slotId: free } } and the days with at least one free session
     free() { return Object.fromEntries((this.info?.days || []).map(x => [x.date, x.slots])); },
@@ -144,6 +159,8 @@ export default {
   methods: {
     dayText(d) { return d ? `${DOWL[new Date(d + 'T00:00:00Z').getUTCDay()]}, ${+d.slice(8, 10)} ${MONTH[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : ''; },
     when: dateTime,
+    // " (+RM 50.00)" after a type that costs more or less than the base (2 Dec 2026)
+    addLabel(t) { const a = Number(t.add) || 0; return a ? ` (${a > 0 ? '+' : '-'}${rm(Math.abs(a))})` : ''; },
     statusText(r) { return r.status === 'assigned' && r.needsPay ? 'Accepted: please pay' : STATUS[r.status] || r.status; },
     chipOf(r) { return r.status === 'done' || (r.status === 'assigned' && !r.needsPay) ? 'green' : r.status === 'pending' || r.needsPay ? 'amber' : ''; },
     payText(r) {
@@ -236,6 +253,10 @@ export default {
 label.btn.disabled { opacity: .5; pointer-events: none; }
 .cl-steps { text-align: left; margin: 4px 0; padding-left: 20px; font-size: 14px; }
 .cl-amt { float: right; color: var(--accent); }
+.cl-bill { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.cl-bill > div { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; color: var(--mute); }
+.cl-bill-total { margin-top: 4px; padding-top: 8px !important; border-top: 1px dashed var(--line); color: var(--ink) !important; font-weight: 600; }
+.cl-bill-total b { color: var(--accent); }
 .cal-bar { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; }
 .cal-nav { border: 1px solid var(--line); background: #fff; border-radius: 10px; width: 36px; height: 36px; font-size: 20px; cursor: pointer; }
 .cal-nav:disabled { opacity: .4; cursor: default; }

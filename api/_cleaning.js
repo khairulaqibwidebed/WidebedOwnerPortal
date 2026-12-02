@@ -27,15 +27,26 @@ import { day } from './_data.js';
 export const OPEN = ['pending', 'assigned'];
 const DEFAULTS = {
   slots: [{ id: 'am', label: 'AM', time: '9:00 AM to 1:00 PM' }, { id: 'pm', label: 'PM', time: '2:00 PM to 6:00 PM' }],
-  types: [{ id: 'standard', label: 'Standard cleaning', points: 10 }],
+  types: [{ id: 'standard', label: 'Standard cleaning', points: 10, price: 0 }],
   days: [1, 2, 3, 4, 5, 6], noticeDays: 1, aheadDays: 14, note: ''
+};
+// 2 Dec 2026: price = base (the branch's price for the unit type) + the type's price; Standard cleaning is the base. Never below RM0.
+// KEEP IN STEP with the PMS lib/cleaning.js (BASE_TYPE, typeAdd, priceWith, withBase).
+const BASE_TYPE = 'standard';
+const r2 = n => Math.round(n * 100) / 100;
+const typeAdd = t => (!t || t.id === BASE_TYPE ? 0 : r2(Number(t.price) || 0));
+const priceWith = (base, t) => (base == null || !Number.isFinite(Number(base)) ? null : Math.max(0, r2(Number(base) + typeAdd(t))));
+const withBase = types => {
+  const list = (types || []).filter(t => t && t.id !== BASE_TYPE);
+  const base = (types || []).find(t => t && t.id === BASE_TYPE);
+  return [{ id: BASE_TYPE, label: 'Standard cleaning', points: Number.isInteger(base?.points) ? base.points : 10, price: 0 }, ...list];
 };
 const int = (v, lo, hi, dflt) => (Number.isInteger(v) && v >= lo && v <= hi ? v : dflt);
 // Same reading as loadHkConfig() in the PMS
 function configOf(c = {}) {
   return {
     slots: Array.isArray(c.slots) && c.slots.length ? c.slots.filter(s => s && s.id && s.label) : DEFAULTS.slots,
-    types: Array.isArray(c.types) && c.types.length ? c.types.filter(t => t && t.id && t.label) : DEFAULTS.types,
+    types: withBase(Array.isArray(c.types) ? c.types.filter(t => t && t.id && t.label) : []),
     days: Array.isArray(c.days) && c.days.length ? c.days.filter(Number.isInteger) : DEFAULTS.days,
     noticeDays: int(c.noticeDays, 0, 14, DEFAULTS.noticeDays), aheadDays: int(c.aheadDays, 1, 60, DEFAULTS.aheadDays),
     note: typeof c.note === 'string' ? c.note.slice(0, 500) : ''
@@ -182,7 +193,7 @@ export async function cleaningInfo(b) {
   if (!confirmed(b)) return { enabled: false, reason: 'You can ask for a cleaning once your booking is confirmed.', request: await show(c, c.cur) };
   const days = await availability(c, b, pickDays(c.cfg, b), canChange(c.cur) ? c.cur.id : '');
   const pay = await payInfo(b, needsPay(c.cur)).catch(e => { console.error('[tenant cleaning] price', e.message); return { amount: null, accountName: '', qrOk: false, qr: '' }; });
-  return { enabled: true, slots: c.cfg.slots.map(s => ({ id: s.id, label: s.label, time: s.time || '' })), types: c.cfg.types.map(t => ({ id: t.id, label: t.label })),
+  return { enabled: true, slots: c.cfg.slots.map(s => ({ id: s.id, label: s.label, time: s.time || '' })), types: c.cfg.types.map(t => ({ id: t.id, label: t.label, add: typeAdd(t) })),
     note: c.cfg.note, days, request: await show(c, c.cur), canNew: !blocking(c.cur), pay };
 }
 
@@ -190,7 +201,7 @@ export async function cleaningInfo(b) {
 const note = (role, uid, title, message, refId, extra = {}) => ({
   path: `notifications/${newId()}`, exists: false, now: ['createdAt'],
   data: { recipientUid: uid || null, recipientRole: uid ? null : role, title: title.slice(0, 200), message: message.slice(0, 600), type: 'cleaning',
-    link: uid ? '/Housekeeping/tasks' : '/Operations/cleaning-requests/requests', refId, readBy: [], starredBy: [], createdByUid: null, createdByName: 'Tenant portal', ...extra } });
+    link: uid ? '/Housekeeping/tasks' : '/Operations/housekeeping/requests', refId, readBy: [], starredBy: [], createdByUid: null, createdByName: 'Tenant portal', ...extra } });
 const dayText = d => { const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; return isDay(d) ? `${+d.slice(8, 10)} ${M[+d.slice(5, 7) - 1]}` : d; };
 // The day and session asked for must be pickable and have a free place
 async function checkPick(c, b, date, slotId, exceptId) {
@@ -225,7 +236,7 @@ export async function requestCleaning(b, body) {
   const rec = { linkId: `bk_${b.id}`, source: 'portal', status: 'pending', propertyId: b.propertyId || '', propertyName: b.propertyName || '', unitId: b.unitId || '', unitCode: b.unitCode || '',
     tenantName: name, phone: phone || String(who.phone || '').slice(0, 30), bookingRef: String(b.bookingNo || '').slice(0, 60),
     date, slotId: slot.id, slotLabel: String(slot.label).slice(0, 40), slotTime: String(slot.time || '').slice(0, 60), typeId: type.id, typeLabel: String(type.label).slice(0, 60),
-    points: Number.isFinite(type.points) ? type.points : 0, notes, payMethod, amount: pay.amount, offlinePaymentId: '', createdBy: '', createdByName: 'Tenant portal', updatedBy: '', updatedByName: 'Tenant portal' };
+    points: Number.isFinite(type.points) ? type.points : 0, notes, payMethod, amount: priceWith(pay.amount, type), offlinePaymentId: '', createdBy: '', createdByName: 'Tenant portal', updatedBy: '', updatedByName: 'Tenant portal' };
   await commit(c.k, [
     { path: `cleaningRequests/${id}`, data: rec, exists: false, now: ['createdAt', 'updatedAt'] },
     { path: `tenantCleaning/${b.id}`, data: { lastRequestId: id, bookingNo: rec.bookingRef }, ...(lock ? { updateTime: lock.updateTime } : { exists: false }) },
