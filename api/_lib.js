@@ -117,6 +117,27 @@ export async function setDoc(key, path, data) {
   await call(key, `${base(key)}/${path}?${mask}`, { method: 'PATCH', body: JSON.stringify({ fields }) });
 }
 export async function deleteDoc(key, path) { await call(key, `${base(key)}/${path}`, { method: 'DELETE' }); }
+// 2 Dec 2026 (tenant cleaning): a document with its update time (for a write that must fail if someone changed it meanwhile)
+export async function getDocTimed(key, path) {
+  const j = await call(key, `${base(key)}/${path}`);
+  return j ? { data: plain(j), updateTime: j.updateTime } : null;
+}
+// Several writes in one go: all happen or none. writes: [{ path, data, mask?: true (only these fields), exists?: false | updateTime?: '...',
+// now?: ['createdAt', ...] (set to the server time) }]. A failed precondition answers 409.
+export const fieldsOf = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, enc(v)]));
+export async function commit(key, writes) {
+  const body = { writes: writes.map(w => ({
+    update: { name: `${root(key)}/${w.path}`, fields: fieldsOf(w.data) },
+    ...(w.mask ? { updateMask: { fieldPaths: Object.keys(w.data) } } : {}),
+    ...(w.exists === false ? { currentDocument: { exists: false } } : w.updateTime ? { currentDocument: { updateTime: w.updateTime } } : {}),
+    ...(w.now?.length ? { updateTransforms: w.now.map(f => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })) } : {})
+  })) };
+  const tok = await googleToken(key);
+  const r = await fetch(`${base(key)}:commit`, { method: 'POST', headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.ok) return;
+  if ([400, 409, 412].includes(r.status) && /precondition|already exists|FAILED_PRECONDITION|ALREADY_EXISTS/i.test(await r.text().catch(() => ''))) throw new HttpError(409, 'Something changed just now. Please refresh and try again.');
+  throw new HttpError(502, `Database refused (${r.status}).`);
+}
 
 // ---------- Who is calling (portal login) ----------
 export async function caller(req, tokenOverride = '') {

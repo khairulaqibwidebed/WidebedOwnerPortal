@@ -65,3 +65,80 @@ npm test
 - Fixed rent units: their payment row shows, but there is no statement PDF (Finance's fixed rent summary is per property).
 - Videos are streamed through the server. Very large videos depend on Vercel's streaming limits and need a real test.
 - Units an owner sold earlier are not listed (only units they own now).
+
+## Tenant portal (Stage 1, 2 Dec 2026)
+The site is now called PMS-Assist. The login page has two tabs: Owner (email and password, unchanged) and Tenant
+(booking no. and password). Tenants have no Firebase account. Everything is in `api/tenant.js`; tenant pages are under `/t/...`.
+
+### What a tenant sees (Stage 1)
+- My stay (`/t/stay`): unit, property and address, check-in and check-out, nights, deposit, and the main door passcode
+  (only from check-in day to check-out day). Cleaning, Bills and Report a problem come in later stages.
+- Sign-in opens 1 day before check-in and closes N days after check-out (Booking settings > Tenant portal in the PMS, 30 to start).
+  A cancelled booking, a reset password or the end of that window signs them out on the next page open.
+- 5 wrong tries for one booking no. (or 20 from one internet address) in 15 minutes locks sign-in for 15 minutes.
+
+### Where things are kept (portal Firestore; its rules already refuse every browser request, no rules change)
+- `tenantPasswords/{PMS booking id}`: the password as a scrypt hash, a version number, when and by whom it was made. Never the password.
+- `tenantSettings/main`: daysAfter. `loginGuard/t_...`: wrong-try counts.
+
+### New Vercel variables (Owner Portal project, Production AND Preview), then redeploy
+- `PMS_FIREBASE_API_KEY`: the PMS project's Web API key (same value as the PMS site's `VITE_FIREBASE_API_KEY`; public, not a secret).
+- `TENANT_SESSION_SECRET`: any random text, 32+ characters. Changing it signs every tenant out.
+- `TENANT_AUTOMATION_KEY`: any random text, 32+ characters. Give it only to the check-in email system.
+- Optional `TENANT_STAFF_ORIGINS`: the PMS address if it is NOT widebed-pms.vercel.app or one of its Vercel previews
+  (for example a Hostinger domain), comma separated, like `https://pms.example.com`.
+- Optional `TENANT_PORTAL_URL`: the address put in login links (default: the address the request came to).
+For `npm run dev`, the same names go in `.env.local`.
+
+### PMS side (Build/app)
+- Add `VITE_TENANT_PORTAL_URL=https://<this portal's address>` to the PMS `.env.local` and the PMS Vercel project, then redeploy the PMS.
+- Portfolio > Bookings > open a booking > Tenant portal tab: login id, whether a password was sent, the sign-in dates, and
+  Reset password (Directors; Branch Directors and Operations for their own properties). The new password shows once,
+  with Copy message and WhatsApp.
+- Booking settings > Tenant portal: days after check-out. Directors, or staff given "Tenant portal settings" on Staff accounts.
+
+### For the check-in email system
+```
+POST https://<portal address>/api/tenant
+Content-Type: application/json
+X-Automation-Key: <TENANT_AUTOMATION_KEY>
+
+{ "action": "issue", "bookingNo": "DM-015" }
+```
+Answers:
+- `200 { bookingNo, password, link, loginFrom, loginUntil }`: put the link, booking no. and password in the email.
+  `link` opens the Tenant tab with the booking no. filled in. Dates are YYYY-MM-DD (Malaysia).
+- `409 { code: "already_issued" }`: a password was already made (by an earlier run or by staff). Send the email without a
+  password, or skip it; staff send a new one with Reset password if needed. Calling again never changes the password.
+- `404 { code: "not_found" }`: no live booking with that no. (cancelled, or not in Portfolio > Bookings).
+- `409` without a code: two live bookings share that booking no.; staff must fix it in the PMS.
+- `401`: wrong automation key.
+Call it about 1 day before check-in (the day sign-in opens). The password is never stored anywhere readable, so keep it only
+long enough to send the email.
+
+## Tenant portal Stage 2: Cleaning (2 Dec 2026)
+The old cleaning links (`/clean/<token>`, Housekeeping > Tenant links, PMS `api/cleaning.js`) are gone. Old requests stay.
+Every confirmed booking (not Awaiting payment) gets a Cleaning tab on the portal.
+
+### How it works
+- Days: check-in day to check-out day, inside Housekeeping > Settings (open weekdays, days of notice, how far ahead).
+- The tenant picks a day, a session (AM/PM...), the type, and Cash or QR (QR only if the branch has a QR on
+  Settings > Branch Management > Payment). One open request at a time.
+- Operations accept by assigning a housekeeper (Cleaning Requests). Only then a QR tenant sees the QR and uploads the
+  screenshot; it goes to Offline Payments as Pending (kind 'cleaning') and Finance is told.
+- Change day or time: up to 24 hours before the session starts. Any change puts it back to Waiting and removes the housekeeper.
+- Cancel: only if not paid. Paid by QR: change only, no cancel, no refund. Paid and rejected: the tenant picks another day.
+- Sessions per property (Housekeeping > Settings > Cleanings per session): Hard = a fixed number per session; Soft = housekeepers
+  on the duty calendar for that session plus or minus a number (nobody planned = no booking). Not set = Hard 2.
+  One day differently: Housekeeping > Today > open a property. Waiting and accepted requests both count.
+  Staff can still add or move a request into a full session after a warning.
+
+### Data
+- PMS `hkCapacity/{propertyId}` { mode, hard, offset, days { date: { mode, hard, offset } } }: new rules, Draft 1.36.
+- PMS `tenantCleaning/{bookingId}` { lastRequestId, bookingNo }: written by this portal's server only (no rules needed).
+- Requests are normal `cleaningRequests` with `source: 'portal'`, `linkId: 'bk_<bookingId>'`.
+
+### Needed before it works online
+- Publish PMS rules Draft 1.36 (firebase/firestore.rules).
+- QR screenshots need Drive upload: set `DRIVE_SCRIPT_URL` and `DRIVE_SCRIPT_KEY` on the Owner Portal (same values as the PMS).
+  `GOOGLE_SERVICE_ACCOUNT_JSON` alone is read-only here, so uploads would fail.

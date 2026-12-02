@@ -1,5 +1,5 @@
 <template>
-  <div class="sw" :class="{ moving, bleed: !disabled }" v-bind="disabled ? {} : handlers">
+  <div class="sw" :class="{ moving, bleed: !disabled }" :style="fill ? { minHeight: fill + 'px', marginBottom: -pull + 'px' } : null" v-bind="disabled ? {} : handlers">
     <div class="sw-track" :class="{ anim: moving && !dragging }" :style="trackStyle">
       <div v-for="(id, i) in ids" :key="id" class="sw-p" :class="{ on: i === idx, far: moving && (i < lo || i > hi) }" :inert="i !== idx || undefined">
         <slot :name="id" />
@@ -15,7 +15,7 @@ import { swipeBlocked } from '@/lib/swipe.js';
 export default {
   props: { modelValue: { type: String, required: true }, ids: { type: Array, required: true }, disabled: Boolean },
   emits: ['update:modelValue'],
-  data() { return { pos: 0, dx: 0, moving: false, dragging: false, lo: 0, hi: 0 }; },
+  data() { return { pos: 0, dx: 0, moving: false, dragging: false, lo: 0, hi: 0, fill: 0, pull: 0 }; },
   computed: {
     idx() { return Math.max(0, this.ids.indexOf(this.modelValue)); },
     trackStyle() { return this.moving ? { transform: `translateX(calc(${-this.pos} * (100% + 28px) + ${this.dx}px))` } : null; },
@@ -33,6 +33,13 @@ export default {
     }
   },
   methods: {
+    measure() {
+      const el = this.$el; if (!el || !el.getBoundingClientRect || this.disabled || innerWidth >= 800) { this.fill = 0; return; }
+      const pad = parseFloat(getComputedStyle(el.parentElement?.closest('.page') || document.body).paddingBottom) || 0;
+      const top = el.getBoundingClientRect().top + scrollY;
+      const bar = document.querySelector('.tabbar')?.offsetHeight || 0, pull = Math.max(0, pad - bar);   // run down to the bar, without making the page scroll
+      this.pull = pull; this.fill = Math.max(0, Math.round(innerHeight - top - pad + pull));
+    },
     reduced() { return matchMedia('(prefers-reduced-motion: reduce)').matches; },
     settle() { clearTimeout(this.tm); this.tm = setTimeout(() => { this.moving = false; this.pos = this.idx; this.dx = 0; }, 360); },
     start(e) { const p = e.touches[0]; this.t0 = { x: p.clientX, y: p.clientY, t: Date.now(), ok: e.touches.length === 1 && !swipeBlocked(e.target) }; this.dragging = false; },
@@ -64,6 +71,10 @@ export default {
       if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8 && to >= 0 && to < this.ids.length) this.$emit('update:modelValue', this.ids[to]);
     }
   },
-  beforeUnmount() { clearTimeout(this.tm); }
+  // 27 Nov 2026 (Khairul): on phones the swipe area runs down to the bottom of the screen, so a drag on the empty space below a short
+  // tab swipes too. Height = screen height minus where the area starts minus the page's bottom padding (which holds the bottom bar).
+  mounted() { this.measure(); this.onSize = () => this.measure(); addEventListener('resize', this.onSize); this.$nextTick(() => this.measure()); setTimeout(() => this.measure(), 400); },
+  updated() { if (!this.fill && !this.disabled) this.measure(); },
+  beforeUnmount() { clearTimeout(this.tm); removeEventListener('resize', this.onSize); }
 };
 </script>

@@ -1,7 +1,7 @@
 {
-  "name": "Widebed Owner Portal",
-  "short_name": "Widebed Owner",
-  "description": "Your Widebed units, stays and payments",
+  "name": "PMS-Assist",
+  "short_name": "PMS-Assist",
+  "description": "Widebed owners and tenants: units, stays and payments",
   "id": "/",
   "start_url": "/",
   "scope": "/",
