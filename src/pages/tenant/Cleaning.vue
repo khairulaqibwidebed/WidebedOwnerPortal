@@ -244,12 +244,8 @@ label.btn.disabled { opacity: .5; pointer-events: none; }
 .cal-day { aspect-ratio: 1; border: 1px solid var(--line); background: #fff; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }
 .cal-day.off { background: #f4f1ef; color: #b9b2ad; border-color: transparent; cursor: default; }
 .cal-day.on { background: var(--brand); border-color: var(--brand); color: #fff; }
-/* 2 Dec 2026: on a computer the square days grew with the screen; keep the calendar and sessions phone-sized */
-@media (min-width: 600px) {
-  .cal-bar, .cal-grid { max-width: 400px; }
-  .cal-day { aspect-ratio: auto; height: 44px; }
-  .cl-slots { max-width: 400px; }
-}
+/* 2 Dec 2026: on a computer the days are short boxes (the page is a 560px column, see App.vue .tenant-page) */
+@media (min-width: 600px) { .cal-day { aspect-ratio: auto; height: 48px; } }
 .cl-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .cl-slot { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font: inherit; cursor: pointer; }
 .cl-slot span { font-size: 12px; color: var(--mute); }

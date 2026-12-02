@@ -30,7 +30,7 @@
           <router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span class="ico" v-html="t.icon"></span><span>{{ t.label }}</span></router-link>
         </nav>
       </header>
-      <main class="page"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
+      <main class="page tenant-page"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
       <nav class="tabbar">
         <router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span class="ico" v-html="t.icon"></span><span>{{ t.label }}</span></router-link>
       </nav>
@@ -94,3 +94,8 @@ export default {
   }
 };
 </script>
+
+<style>
+/* 2 Dec 2026: tenant pages are one centred column on a computer (like a phone), so the cards, calendar and buttons line up */
+.page.tenant-page { max-width: 560px; }
+</style>
