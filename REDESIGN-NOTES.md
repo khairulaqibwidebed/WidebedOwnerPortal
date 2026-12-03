@@ -32,6 +32,16 @@ Nothing is deployed. `main` and the live site are unchanged until you merge and 
 * **Desktop (1024px and up):** side menu with your name; content stops at 1180px so wide screens don't stretch.
 * Checked in Chrome at 320, 360, 390, 430, 640, 768, 800, 900, 1024, 1280, 1440 and 1920px: no sideways scrolling, no clipped text, no console errors on any page.
 
+## Round 3 (3 Dec 2026): new photos, readable titles, tenant My account
+
+* **Photos:** the rooftop pool with the KL skyline (`public/img/header.jpg`) is behind the top of every page, owner and tenant, and behind the welcome animation. It is cropped so the KL Tower and the Petronas Twin Towers stay in view. The living room (`public/img/signin-owner.jpg`) is behind the owner sign-in. The old balcony photo (`bg-owner.jpg`) is removed. The tenant sign-in keeps `bg-tenant.jpg`.
+* **Titles always readable:** the dark photo now ends right after each page's title (`src/lib/band.js`). Anything below it (building names, cleaning step titles, Help group names) sits on the light background in dark text.
+* **Unit page on desktop:** the unit card and its details (facts, building, address, rented as, service fee, yours since) are side by side on top; Bookings, Payments and Repairs are below, full width. Phones unchanged.
+* **Tenant My account** (`/t/account`, `src/pages/tenant/Account.vue`): booking no., status, dates, length of stay, unit, address, deposits, sign-in end date, Help and Sign out. Opened from the round letter at the top right. My stay no longer repeats the unit, deposit and Sign out. The stay is loaded once and shared (`src/lib/stay.js`). The API only sends the tenant's first name, so no email or phone is shown.
+* **Help:** answers slide open and closed smoothly (no more `<details>`), and the arrow turns.
+* **Cleaning:** the Next / Send button sits at the end of the page instead of floating over the calendar.
+* No backend changes in round 3.
+
 ## Round 2 (3 Dec 2026): fits one screen, phone header, smooth motion
 
 * **Desktop is more compact:** smaller text and spacing, a 232px side menu, and two columns, so Home and a unit page fit one screen (checked on 1366×768 and 1440×900).
@@ -67,5 +77,5 @@ Not changed: Firebase settings, Firestore rules, `api/tenant.js`, `api/_cleaning
 ## Still open
 
 * **PMS:** add the photo field (above).
-* **Background photos:** `bg-owner.jpg` is a balcony view from a KL Short Stay listing. `signin-owner.jpg` is the family photo from widebed.com; it looks like a stock photo, so check the licence covers the portal. Swap either file in `public/img` to change it.
+* **Background photos:** `header.jpg` (pool) and `signin-owner.jpg` (living room) are the photos you supplied; `bg-tenant.jpg` is from widebed.com. Swap any file in `public/img` to change it.
 * **Firestore rules tests** (`npm run test:rules`) need the Firebase emulator and were not run here. The rules file was not changed.

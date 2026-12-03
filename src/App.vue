@@ -7,8 +7,8 @@
 
     <!-- Welcome animation right after signing in (once per visit); kept apart from the v-if chain below -->
     <template v-if="welcome">
-      <WelcomeSplash v-if="welcome === 'owner'" :name="me.profile?.name || ''" :line="me.profile?.name ? 'Welcome back,' : 'Welcome back'" photo="/img/bg-owner.jpg" @done="welcome = ''" />
-      <WelcomeSplash v-else-if="welcome === 'tenant'" line="Welcome home" photo="/img/bg-tenant.jpg" @done="welcome = ''" />
+      <WelcomeSplash v-if="welcome === 'owner'" :name="me.profile?.name || ''" :line="me.profile?.name ? 'Welcome back,' : 'Welcome back'" photo="/img/header.jpg" @done="welcome = ''" />
+      <WelcomeSplash v-else-if="welcome === 'tenant'" :name="tenantName" :line="tenantName ? 'Welcome home,' : 'Welcome home'" photo="/img/header.jpg" @done="welcome = ''" />
     </template>
 
     <!-- Owner pages: bottom tabs on phones, an icon rail on half-screen windows, a side menu on desktops -->
@@ -21,7 +21,7 @@
         <router-link to="/profile" class="me" title="My account"><span class="avatar">{{ initials(me.profile?.name) }}</span><div><b>{{ me.profile?.name || 'My account' }}</b><span>Owner</span></div></router-link>
       </aside>
       <div class="main">
-        <div class="deco" aria-hidden="true"><img src="/img/bg-owner.jpg" alt="" /></div>
+        <div class="deco" aria-hidden="true"><img src="/img/header.jpg" alt="" /></div>
         <div class="blob a" aria-hidden="true"></div><div class="blob b" aria-hidden="true"></div>
         <!-- Phones: a header that stays on top (logo or Back, the page name, Updates, My account). Bigger screens: Updates and My account at the top right. -->
         <header class="topbar">
@@ -43,13 +43,16 @@
     <!-- Tenant pages (/t/...): bottom tabs on phones, a top bar on bigger screens -->
     <div v-else-if="inTenant" class="shell tenant">
       <div class="main">
-        <div class="deco" aria-hidden="true"><img src="/img/bg-tenant.jpg" alt="" /></div>
+        <div class="deco" aria-hidden="true"><img src="/img/header.jpg" alt="" /></div>
         <div class="blob a" aria-hidden="true"></div><div class="blob b" aria-hidden="true"></div>
         <header class="ttop">
           <img src="/logo.png" alt="" class="logo" /><b>Widebed</b>
           <nav aria-label="Main"><router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span v-html="icon(t.icon)"></span>{{ t.label }}</router-link></nav>
+          <router-link to="/t/account" class="t-acct" :class="{ on: $route.path === '/t/account' }"><span class="avatar" v-html="tenantLetter || icon('user', 18)"></span>My account</router-link>
         </header>
-        <header class="topbar"><img src="/logo.png" alt="Widebed" class="logo" /><div class="tb-title">{{ $route.meta.title }}</div><span class="tb-right"><span class="tag coral">Tenant</span></span></header>
+        <!-- Phones: a header that stays on top; the round letter opens My account -->
+        <header class="topbar"><img src="/logo.png" alt="Widebed" class="logo" /><div class="tb-title">{{ $route.meta.title }}</div>
+          <div class="tb-right"><router-link to="/t/account" class="avatar" aria-label="My account" v-html="tenantLetter || icon('user', 19)"></router-link></div></header>
         <main class="page tenant-page"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
       </div>
       <nav class="tabbar" aria-label="Main">
@@ -69,6 +72,8 @@ import { icon } from '@/lib/icons.js';
 import { me, getOverview, initials } from '@/lib/overview.js';
 import { updates } from '@/lib/updates.js';
 import WelcomeSplash from '@/components/WelcomeSplash.vue';
+import { watchBand } from '@/lib/band.js';
+import { stay, getStay } from '@/lib/stay.js';
 
 // The welcome animation plays once per visit (per browser tab), and never when the device asks for less motion
 function firstVisit(key) {
@@ -101,6 +106,8 @@ export default {
     inTenant() { return !!this.$route.meta.tenant; },
     // Which main tab the page belongs to (a unit or a repair counts as its tab), -1 for pages like Updates or My account
     // A unit or a repair: the phone header shows Back instead of the logo
+    tenantName() { return stay.s?.firstName || ''; },
+    tenantLetter() { const n = stay.s?.firstName || ''; return n ? n[0].toUpperCase() : ''; },
     deep() { return this.$route.path.split('/').filter(Boolean).length > 1; },
     idx() { const p = this.$route.path; return this.tabs.findIndex(t => p === t.to || p.startsWith(t.to + '/')); }
   },
@@ -112,13 +119,18 @@ export default {
       if (v && !me.profile) getOverview().catch(() => {});
       if (v && firstVisit('wb-welcomed')) this.welcome = 'owner';
     } },
-    inTenant: { immediate: true, handler(v) { if (v && firstVisit('wb-welcomed-t')) this.welcome = 'tenant'; } }
+    inTenant: { immediate: true, handler(v) {
+      if (v && !stay.s) getStay().catch(() => {});
+      if (v && firstVisit('wb-welcomed-t')) this.welcome = 'tenant';
+    } }
   },
   mounted() {
     window.addEventListener('online', () => (this.online = true));
     window.addEventListener('offline', () => (this.online = false));
     window.addEventListener('wb-update', e => (this.update = e.detail));
+    this.unwatchBand = watchBand(document.getElementById('app') || document.body);
   },
+  unmounted() { this.unwatchBand?.(); },
   methods: {
     icon, initials,
     // Back from a unit or a repair: the previous page if there is one, else the list it belongs to

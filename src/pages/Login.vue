@@ -33,6 +33,7 @@ import { auth } from '@/firebase.js';
 import { friendlyAuthError } from '@/lib/format.js';
 import { guardAttempt } from '@/lib/login-guard.js';
 import { tenantLogin } from '@/lib/tenant.js';
+import { clearStay } from '@/lib/stay.js';
 import { icon } from '@/lib/icons.js';
 import PasswordInput from '@/components/PasswordInput.vue';
 import AuthPage from '@/components/AuthPage.vue';
@@ -61,6 +62,7 @@ export default {
         } else {
           // A tenant typed a booking no. here by mistake: sign them in all the same
           await tenantLogin(this.id, this.password);
+          clearStay();
           this.$router.replace('/t/stay');
         }
       } catch (e) {

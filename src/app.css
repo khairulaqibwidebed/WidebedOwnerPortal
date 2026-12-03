@@ -163,13 +163,16 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .bar-enter-active, .bar-leave-active { transition: opacity .2s; } .bar-enter-from, .bar-leave-to { opacity: 0; }
 .shell { min-height: 100vh; min-height: 100dvh; }
 .main { position: relative; min-width: 0; isolation: isolate; overflow-x: clip; }
-.deco { position: absolute; left: 0; right: 0; top: 0; height: 232px; overflow: hidden; z-index: -1; pointer-events: none; background: #2a2420; border-radius: 0 0 28px 28px; }
-.deco img { width: 100%; height: 100%; object-fit: cover; object-position: center 45%; display: block; }
-.deco::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #00000066 0%, #0000009e 100%); }
-/* text that sits on the dark photo: the page title, its line under it and the Back link */
-.page > .stack > .page-head, .page > .stack > .page-head .soft, .page > .stack > .page-head .hi { color: #fff; }
-.page > .stack > .page-head .soft { color: #ffffffd6; }
-.page > .stack > .back { color: #fff; } .page > .stack > .back span { color: var(--ink); box-shadow: none; }
+.deco { position: absolute; left: 0; right: 0; top: 0; height: 180px; overflow: hidden; z-index: -1; pointer-events: none; background: #2a2420; border-radius: 0 0 28px 28px; transition: height .3s var(--ease); }
+/* the KL skyline: KL Tower and the Petronas Twin Towers stay in view at every width */
+.deco img { width: 100%; height: 100%; object-fit: cover; object-position: 8% 52%; display: block; }
+.deco::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #0000008c 0%, #00000080 60%, #000000a6 100%); }
+/* text that sits on the dark photo (src/lib/band.js marks it "on-band"): white */
+.on-band, .on-band .hi, .on-band h1, .on-band b { color: #fff; }
+.on-band .soft, .on-band .small { color: #ffffffd9; }
+.on-band .link-btn { color: #fff; text-decoration: underline; }
+.back.on-band span, .on-band .back span { color: var(--ink); box-shadow: none; }
+.on-band .dots i:not(.on):not(.done) { background: #ffffff8c; }
 .blob { position: absolute; border-radius: 50%; z-index: -1; pointer-events: none; }
 .blob.a { width: 260px; height: 260px; background: #fde3db; opacity: .55; right: -110px; top: 300px; }
 .blob.b { width: 200px; height: 200px; background: #fdece8; opacity: .7; left: -90px; top: 62%; }
@@ -211,7 +214,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
   .shell.owner .topbar { position: absolute; top: 18px; right: 28px; z-index: 5; min-height: 0; padding: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .shell.owner .page > .stack > .page-head { padding-right: 110px; }
   .page { padding: 20px 28px 48px; }
-  .deco { height: 220px; left: 12px; right: 12px; top: 0; }
+  .deco { left: 12px; right: 12px; top: 0; }
 }
 @media (min-width: 1024px) {
   .shell.owner { grid-template-columns: 232px minmax(0, 1fr); }
@@ -224,7 +227,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
   .sidenav .me .avatar { width: 36px; height: 36px; font-size: 13px; }
   .shell.owner .topbar { top: 22px; right: 36px; }
   .page { padding: 22px 36px 40px; }
-  .deco { height: 200px; left: 16px; right: 16px; }
+  .deco { left: 16px; right: 16px; }
 }
 /* tenant shell: tabs on phones, a top bar on bigger screens */
 .ttop { display: none; }
@@ -236,7 +239,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
   .ttop nav a { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 16px; border-radius: 14px; color: #4b5058; font-weight: 600; }
   .ttop nav a.on { background: var(--tint); color: var(--accent-ink); } .ttop nav a.on svg { color: var(--brand); }
   .shell.tenant .page { padding-top: 24px; }
-  .shell.tenant .deco { top: 74px; height: 190px; }
+  .shell.tenant .deco { top: 62px; }
 }
 /* page transitions */
 .route-fade-enter-active, .route-push-enter-active, .route-pop-enter-active { transition: opacity .22s var(--ease), transform .26s var(--ease); }
@@ -526,3 +529,25 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 @media (max-width: 640px) {
   .cd-card > .cd-act { position: sticky; bottom: calc(-26px - env(safe-area-inset-bottom)); z-index: 2; margin: 2px -22px calc(-26px - env(safe-area-inset-bottom)); padding: 12px 22px calc(22px + env(safe-area-inset-bottom)); background: #fff; box-shadow: 0 -1px 0 var(--line), 0 -10px 20px #ffffffd9; }
 }
+
+/* ---------- round 3: tenant "My account" link in the desktop top bar ---------- */
+.ttop .t-acct { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; padding: 4px 14px 4px 4px; border-radius: 999px; background: var(--tint); color: var(--accent-ink); font-weight: 700; font-size: 14px; }
+.ttop .t-acct .avatar { width: 34px; height: 34px; background: #fff; font-size: 14px; }
+.ttop .t-acct.on { box-shadow: 0 0 0 2px var(--brand) inset; }
+.shell.tenant .topbar .avatar { font-weight: 800; }
+
+/* ---------- round 3: Help answers slide open and closed ---------- */
+.faq-item { border-top: 1px solid var(--line); } .faq-item:first-child { border-top: 0; }
+.faq-q { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 15px 20px; font-weight: 700; display: flex; align-items: center; gap: 12px; -webkit-tap-highlight-color: transparent; }
+.faq-q > span:nth-child(2) { flex: 1; min-width: 0; }
+.faq-q .chev { margin-left: auto; color: var(--accent); display: flex; transition: transform .35s var(--ease); }
+.faq-item.open .faq-q .chev { transform: rotate(180deg); }
+.faq-q:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 12px; }
+.faq-a { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .35s var(--ease), opacity .25s var(--ease); }
+.faq-item.open .faq-a { grid-template-rows: 1fr; opacity: 1; }
+.faq-a > div { overflow: hidden; min-height: 0; }
+.faq-a p { padding: 0 20px 16px 72px; color: #3b4048; }
+@media (max-width: 400px) { .faq-a p { padding-left: 20px; } }
+@media (prefers-reduced-motion: reduce) { .faq-a, .faq-q .chev { transition: none; } }
+.step-act { margin-top: 6px; }
+.page .back.on-band, .page .on-band .back { color: #fff; }

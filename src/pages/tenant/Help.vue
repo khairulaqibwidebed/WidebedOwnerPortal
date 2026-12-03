@@ -2,13 +2,16 @@
   <!-- Tenant Help (Dec 2026): questions and answers only. The answers follow how the portal works today. -->
   <div class="stack lg">
     <div class="page-head"><h1 class="hi">Help</h1><p class="soft">Answers to common questions about your stay.</p></div>
-    <section v-for="g in faq" :key="g.title" class="stack" style="gap: 8px">
+    <section v-for="(g, gi) in faq" :key="g.title" class="stack" style="gap: 8px">
       <span class="soft small" style="font-weight: 700; padding-left: 4px">{{ g.title }}</span>
       <div class="card faq">
-        <details v-for="q in g.items" :key="q.q">
-          <summary><span class="bubble sm" v-html="icon(g.icon, 20)"></span><span>{{ q.q }}</span><span v-html="icon('chevd', 20)"></span></summary>
-          <p>{{ q.a }}</p>
-        </details>
+        <!-- Each answer slides open and closed smoothly; more than one can be open -->
+        <div v-for="(q, i) in g.items" :key="q.q" class="faq-item" :class="{ open: opened[g.title + i] }">
+          <button type="button" class="faq-q" :id="'q-' + gi + '-' + i" :aria-expanded="!!opened[g.title + i]" :aria-controls="'a-' + gi + '-' + i" @click="toggle(g.title + i)">
+            <span class="bubble sm" v-html="icon(g.icon, 20)"></span><span>{{ q.q }}</span><span class="chev" v-html="icon('chevd', 20)"></span>
+          </button>
+          <div class="faq-a" :id="'a-' + gi + '-' + i" role="region" :aria-labelledby="'q-' + gi + '-' + i" :aria-hidden="!opened[g.title + i]"><div><p>{{ q.a }}</p></div></div>
+        </div>
       </div>
     </section>
     <p class="soft small center">Still need help? Please contact Widebed through the email or WhatsApp where you got your booking no.</p>
@@ -34,5 +37,5 @@ const FAQ = [
     { q: 'Is my information safe?', a: 'Only someone with your booking no. and password can see your stay. Please keep your password private and sign out on shared phones.' }
   ] }
 ];
-export default { data() { return { faq: FAQ }; }, methods: { icon } };
+export default { data() { return { faq: FAQ, opened: {} }; }, methods: { icon, toggle(k) { this.opened[k] = !this.opened[k]; } } };
 </script>

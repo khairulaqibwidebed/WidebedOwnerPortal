@@ -56,17 +56,25 @@
 
         <!-- Ask for a cleaning (or change the day): one step at a time -->
         <form v-else-if="mode" class="stack" @submit.prevent="send" novalidate>
+          <!-- The step's heading (Back, progress, question). Sits on the dark photo when it is the first thing on the page. -->
+          <div class="step-head stack" style="gap: 8px">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
             <button type="button" class="back" style="background: none; border: 0; padding: 0; cursor: pointer; font: inherit" v-if="step > 0 || mode === 'change'" @click="prev"><span v-html="icon('chevl', 20)"></span>Back</button><span v-else></span>
             <div style="display: flex; align-items: center; gap: 10px"><div class="dots" aria-hidden="true"><i v-for="(x, i) in steps" :key="x" :class="{ on: i === step, done: i < step }"></i></div><span class="soft small">Step {{ step + 1 }} of {{ steps.length }}</span></div>
           </div>
           <p class="soft small" v-if="mode === 'change'">Choosing a new day and time. Widebed will confirm it again.{{ r && r.paid ? ' Your QR payment stays with this cleaning.' : '' }}</p>
+          <template v-if="pickable.length">
+            <h1 class="hi" v-if="cur === 'day'">Which day should we clean?</h1>
+            <div v-else-if="cur === 'time'"><h1 class="hi">What time suits you?</h1><p class="soft">{{ dayText(f.date) }} · <button type="button" class="link-btn" @click="step = 0">change day</button></p></div>
+            <div v-else-if="cur === 'type'"><h1 class="hi">What kind of cleaning?</h1><p class="soft">{{ dayText(f.date) }} · {{ slotOf ? slotOf.label : '' }}</p></div>
+            <h1 class="hi" v-else-if="cur === 'confirm'">{{ mode === 'change' ? 'Send the new time?' : 'Check and send' }}</h1>
+          </template>
+          </div>
           <div v-if="!pickable.length" class="card pad"><p class="soft">There are no free days to pick during your stay right now. Please try again later or contact Widebed.</p></div>
 
           <template v-else>
             <!-- 1. Day -->
             <template v-if="cur === 'day'">
-              <h1 class="hi">Which day should we clean?</h1>
               <section class="card pad stack">
                 <div class="cal-bar">
                   <button type="button" class="cal-nav" :disabled="page <= 0" aria-label="Earlier month" @click="page--" v-html="icon('chevl', 20)"></button>
@@ -86,7 +94,6 @@
 
             <!-- 2. Time -->
             <template v-if="cur === 'time'">
-              <div><h1 class="hi">What time suits you?</h1><p class="soft">{{ dayText(f.date) }} · <button type="button" class="link-btn" @click="step = 0">change day</button></p></div>
               <button v-for="(s, i) in info.slots" :key="s.id" type="button" class="choice" :class="{ on: f.slotId === s.id }" :disabled="!(freeOf(f.date, s.id) > 0)" :aria-pressed="String(f.slotId === s.id)" @click="f.slotId = s.id">
                 <span class="bubble" :class="i === 0 ? '' : 'amber'" v-html="icon(i === 0 ? 'sun' : 'sunset')"></span>
                 <span><b>{{ s.label }}</b><span class="soft">{{ isCurrent(f.date, s.id) ? 'Your current time' : freeOf(f.date, s.id) > 0 ? (s.time || 'Available') : 'Full' }}</span></span>
@@ -97,7 +104,6 @@
 
             <!-- 3. Type (only when there is more than one) -->
             <template v-if="cur === 'type'">
-              <div><h1 class="hi">What kind of cleaning?</h1><p class="soft">{{ dayText(f.date) }} · {{ slotOf ? slotOf.label : '' }}</p></div>
               <button v-for="(t, i) in info.types" :key="t.id" type="button" class="choice" :class="{ on: f.typeId === t.id }" :aria-pressed="String(f.typeId === t.id)" @click="f.typeId = t.id" style="align-items: flex-start">
                 <span class="bubble" v-html="icon(i === 0 ? 'broom' : 'sparkle')"></span>
                 <span style="flex: 1"><b>{{ t.label }}</b><span class="soft small" v-if="t.add">{{ t.add > 0 ? `Costs ${rm(t.add)} more than standard.` : `Costs ${rm(-t.add)} less than standard.` }}</span>
@@ -108,7 +114,6 @@
 
             <!-- 4. Check and send -->
             <template v-if="cur === 'confirm'">
-              <h1 class="hi">{{ mode === 'change' ? 'Send the new time?' : 'Check and send' }}</h1>
               <section class="card pad" style="padding-top: 6px; padding-bottom: 6px">
                 <div class="kv"><span>Day</span><span>{{ dayText(f.date) }}</span></div>
                 <div class="kv"><span>Time</span><span>{{ slotOf ? slotOf.label + (slotOf.time ? ' · ' + slotOf.time : '') : '' }}</span></div>
@@ -131,7 +136,8 @@
             </template>
 
             <div v-if="formErr" class="err pop" role="alert">{{ formErr }}</div>
-            <div class="sticky-act">
+            <!-- At the end of the page, not floating over the calendar -->
+            <div class="step-act">
               <button v-if="cur !== 'confirm'" type="button" class="btn block" :disabled="!canNext" @click="next">Next<span v-html="icon('chev', 20)"></span></button>
               <button v-else class="btn block" :class="{ 'is-busy': busy }" :disabled="busy">{{ busy ? 'Sending…' : mode === 'change' ? 'Send new time' : 'Send my request' }}</button>
             </div>

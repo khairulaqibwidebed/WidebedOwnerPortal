@@ -26,6 +26,7 @@ const routes = [
   { path: '/t/stay', component: () => import('@/pages/tenant/Stay.vue'), meta: { tenant: true, title: 'My stay' } },
   { path: '/t/cleaning', component: () => import('@/pages/tenant/Cleaning.vue'), meta: { tenant: true, title: 'Cleaning' } },
   { path: '/t/help', component: () => import('@/pages/tenant/Help.vue'), meta: { tenant: true, title: 'Help' } },
+  { path: '/t/account', component: () => import('@/pages/tenant/Account.vue'), meta: { tenant: true, title: 'My account' } },
   { path: '/:rest(.*)', redirect: '/' }
 ];
 // New page opens at the top (after the old page has faded out); Back returns to where you were. Tab changes inside a page keep the scroll.

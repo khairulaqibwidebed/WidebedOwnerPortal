@@ -13,7 +13,7 @@
 </template>
 <script>
 export default {
-  props: { name: { type: String, default: '' }, line: { type: String, default: 'Welcome back,' }, photo: { type: String, default: '/img/bg-owner.jpg' } },
+  props: { name: { type: String, default: '' }, line: { type: String, default: 'Welcome back,' }, photo: { type: String, default: '/img/header.jpg' } },
   emits: ['done'],
   data() { return { show: true, timer: 0 }; },
   mounted() { this.timer = setTimeout(this.close, 1600); },

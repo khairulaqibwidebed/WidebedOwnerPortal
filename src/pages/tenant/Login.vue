@@ -19,6 +19,7 @@
 
 <script>
 import { tenantLogin } from '@/lib/tenant.js';
+import { clearStay } from '@/lib/stay.js';
 import { icon } from '@/lib/icons.js';
 import PasswordInput from '@/components/PasswordInput.vue';
 import AuthPage from '@/components/AuthPage.vue';
@@ -46,7 +47,7 @@ export default {
       if (!this.id) return (this.error = 'Type your booking no.');
       if (!this.password) return (this.error = 'Type your password.');
       this.busy = true;
-      try { await tenantLogin(this.id, this.password); this.$router.replace('/t/stay'); }
+      try { await tenantLogin(this.id, this.password); clearStay(); this.$router.replace('/t/stay'); }
       catch (e) { this.error = e.status === 401 ? tries(e.message, e.left) : e.message; }
       finally { this.busy = false; }
     }

@@ -5,17 +5,15 @@
     <router-link to="/units" class="back"><span v-html="icon('chevl', 20)"></span>My units</router-link>
     <Loader :loading="loading" :error="error" :count="1" :rows="4" photo @retry="load">
       <div v-if="unit" class="unit-layout">
-        <div class="stack unit-side">
-          <section class="card" style="overflow: hidden">
-            <PropertyPhoto :unit="unit" large />
-            <div style="padding: 16px 20px 18px; display: grid; gap: 10px">
-              <div><h1 class="unit-code">{{ unit.code }}</h1><p class="soft small">{{ [unit.property, unit.details.type].filter(Boolean).join(' · ') }}</p></div>
-              <div v-if="unit.occupied != null" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><span class="tag" :class="unit.occupied ? 'green' : ''">{{ unit.occupied ? 'Guest staying' : 'Empty right now' }}</span></div>
-            </div>
-          </section>
-          <!-- the Bookings tab on the right has the Book button on desktop -->
-          <UnitAbout v-if="wide" :unit="unit" :book="false" />
-        </div>
+        <section class="card unit-card" style="overflow: hidden">
+          <PropertyPhoto :unit="unit" large />
+          <div style="padding: 16px 20px 18px; display: grid; gap: 10px">
+            <div><h1 class="unit-code">{{ unit.code }}</h1><p class="soft small">{{ [unit.property, unit.details.type].filter(Boolean).join(' · ') }}</p></div>
+            <div v-if="unit.occupied != null" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><span class="tag" :class="unit.occupied ? 'green' : ''">{{ unit.occupied ? 'Guest staying' : 'Empty right now' }}</span></div>
+          </div>
+        </section>
+        <!-- Desktop: the unit's details on the right of its card (the Bookings tab has the Book button) -->
+        <UnitAbout v-if="wide" class="unit-about" :unit="unit" :book="false" />
         <div class="stack unit-main">
           <div class="seg" role="tablist" aria-label="Unit sections">
             <button v-for="t in shown" :key="t.id" role="tab" :aria-selected="cur === t.id" :class="{ on: cur === t.id }" @click="go(t.id)">{{ t.label }}</button>
@@ -74,13 +72,17 @@ export default {
 <style scoped>
 .unit-layout { display: grid; gap: 16px; align-items: start; }
 .unit-code { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+/* Desktop: the unit card and its details side by side on top; Bookings / Payments / Repairs below, full width */
 @media (min-width: 1024px) {
-  .unit-layout { grid-template-columns: 380px minmax(0, 1fr); gap: 20px; }
-  .unit-side { position: sticky; top: 20px; }
+  .unit-layout { grid-template-columns: 380px minmax(0, 1fr); gap: 20px 20px; }
+  .unit-main { grid-column: 1 / -1; }
+  .seg { max-width: 520px; }
   .unit-code { font-size: 22px; }
-  .unit-side :deep(.photo.lg) { height: 170px; }
-  .unit-side :deep(.fact-grid) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .unit-side :deep(.fact) { grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 0; align-items: center; padding: 9px 12px; }
-  .unit-side :deep(.fact > span:first-child) { grid-row: span 2; display: flex; }
+  .unit-card :deep(.photo.lg) { height: 190px; }
+  .unit-about { gap: 12px; }
+  .unit-about :deep(.fact-grid) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .unit-about :deep(.fact) { grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 0; align-items: center; padding: 10px 12px; }
+  .unit-about :deep(.fact > span:first-child) { grid-row: span 2; display: flex; }
+  .unit-about :deep(.kv-list) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
 }
 </style>
