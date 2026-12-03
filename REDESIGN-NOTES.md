@@ -32,6 +32,17 @@ Nothing is deployed. `main` and the live site are unchanged until you merge and 
 * **Desktop (1024px and up):** side menu with your name; content stops at 1180px so wide screens don't stretch.
 * Checked in Chrome at 320, 360, 390, 430, 640, 768, 800, 900, 1024, 1280, 1440 and 1920px: no sideways scrolling, no clipped text, no console errors on any page.
 
+## Round 2 (3 Dec 2026): fits one screen, phone header, smooth motion
+
+* **Desktop is more compact:** smaller text and spacing, a 232px side menu, and two columns, so Home and a unit page fit one screen (checked on 1366×768 and 1440×900).
+* **Sign in on desktop:** two columns, the photo on the left and the form on the right, no scrolling. Same for owner and tenant sign-in, Create account, Check your email and Before you start.
+* **Unit page on desktop:** the unit, its facts and its details (incl. the Widebed service fee) stay on the left; Bookings / Payments / Repairs are on the right. Phones keep the 4 tabs (`src/components/UnitAbout.vue`).
+* **Photo backgrounds are dark now:** the half-transparent photo uses a black overlay with white text on top, on the sign-in pages and at the top of every page.
+* **Phone header:** stays on top with the logo (or Back on a unit or repair), the page name, Updates and My account.
+* **Overlapping buttons fixed:** the bottom tab bar is now a solid bar fixed to the bottom, and pages leave room for it. Pop-ups (Book my own unit, Sign out, photos, terms) are now drawn on top of the whole page (`<Teleport to="body">`), so they cover the tab bar. On phones their Cancel / Send buttons stay pinned at the bottom of the sheet.
+* **Motion:** a welcome animation after signing in (once per visit, tap to skip, `src/components/WelcomeSplash.vue`); pages fade and slide when you move between them; cards rise in one after another; loading shows soft shimmer shapes. All of it switches off when the phone or computer is set to reduce motion.
+* No backend, data or logic changes in round 2.
+
 ## Property photos (one small backend addition)
 
 Each building can show a photo on My units and the unit page. Without one, a soft "Photo coming soon" panel shows.
@@ -43,7 +54,7 @@ Each building can show a photo on My units and the unit page. Without one, a sof
 
 ## Files
 
-New: `src/pages/Home.vue`, `src/pages/Updates.vue`, `src/pages/tenant/Login.vue`, `src/pages/tenant/Help.vue`,
+New: `src/components/WelcomeSplash.vue`, `src/components/UnitAbout.vue` (round 2), `src/pages/Home.vue`, `src/pages/Updates.vue`, `src/pages/tenant/Login.vue`, `src/pages/tenant/Help.vue`,
 `src/components/AuthPage.vue`, `PropertyPhoto.vue`, `RepairTrack.vue`,
 `src/lib/icons.js`, `overview.js` (shares the owner's units between pages), `updates.js`, `units.js`, `repairs.js`,
 `public/img/bg-owner.jpg`, `bg-tenant.jpg`, `signin-owner.jpg`.

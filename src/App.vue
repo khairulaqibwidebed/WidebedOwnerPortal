@@ -5,6 +5,12 @@
     <Transition name="bar"><div v-if="update" class="bar update">A new version is ready. <button class="link-btn" @click="reload">Reload</button></div></Transition>
     <div v-if="!configured" class="bar offline">This site is not connected to its Firebase project yet (VITE_FIREBASE_* settings are missing).</div>
 
+    <!-- Welcome animation right after signing in (once per visit); kept apart from the v-if chain below -->
+    <template v-if="welcome">
+      <WelcomeSplash v-if="welcome === 'owner'" :name="me.profile?.name || ''" :line="me.profile?.name ? 'Welcome back,' : 'Welcome back'" photo="/img/bg-owner.jpg" @done="welcome = ''" />
+      <WelcomeSplash v-else-if="welcome === 'tenant'" line="Welcome home" photo="/img/bg-tenant.jpg" @done="welcome = ''" />
+    </template>
+
     <!-- Owner pages: bottom tabs on phones, an icon rail on half-screen windows, a side menu on desktops -->
     <div v-if="inApp" class="shell owner">
       <aside class="sidenav">
@@ -17,8 +23,11 @@
       <div class="main">
         <div class="deco" aria-hidden="true"><img src="/img/bg-owner.jpg" alt="" /></div>
         <div class="blob a" aria-hidden="true"></div><div class="blob b" aria-hidden="true"></div>
+        <!-- Phones: a header that stays on top (logo or Back, the page name, Updates, My account). Bigger screens: Updates and My account at the top right. -->
         <header class="topbar">
-          <router-link to="/home"><img src="/logo.png" alt="Widebed home" class="logo" /></router-link>
+          <button v-if="deep" type="button" class="tb-back" aria-label="Back" @click="goBack"><span v-html="icon('chevl', 20)"></span></button>
+          <router-link v-else to="/home"><img src="/logo.png" alt="Widebed home" class="logo" /></router-link>
+          <div class="tb-title">{{ $route.meta.title }}</div>
           <div class="tb-right">
             <router-link to="/updates" class="icon-link" aria-label="Updates"><span v-html="icon('bell', 20)"></span><span v-if="updates.fresh" class="dot"></span></router-link>
             <router-link to="/profile" class="avatar" aria-label="My account">{{ initials(me.profile?.name) }}</router-link>
@@ -40,7 +49,7 @@
           <img src="/logo.png" alt="" class="logo" /><b>Widebed</b>
           <nav aria-label="Main"><router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span v-html="icon(t.icon)"></span>{{ t.label }}</router-link></nav>
         </header>
-        <header class="topbar"><img src="/logo.png" alt="Widebed" class="logo" /><div class="tb-title">{{ $route.meta.title }}</div></header>
+        <header class="topbar"><img src="/logo.png" alt="Widebed" class="logo" /><div class="tb-title">{{ $route.meta.title }}</div><span class="tb-right"><span class="tag coral">Tenant</span></span></header>
         <main class="page tenant-page"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
       </div>
       <nav class="tabbar" aria-label="Main">
@@ -59,10 +68,20 @@ import { configured } from '@/firebase.js';
 import { icon } from '@/lib/icons.js';
 import { me, getOverview, initials } from '@/lib/overview.js';
 import { updates } from '@/lib/updates.js';
+import WelcomeSplash from '@/components/WelcomeSplash.vue';
+
+// The welcome animation plays once per visit (per browser tab), and never when the device asks for less motion
+function firstVisit(key) {
+  try {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, '1'); return true;
+  } catch { return false; }
+}
 
 export default {
+  components: { WelcomeSplash },
   data() {
-    return { configured, online: navigator.onLine, update: null, dir: 'fade', me, updates,
+    return { welcome: '', configured, online: navigator.onLine, update: null, dir: 'fade', me, updates,
       tenantTabs: [
         { to: '/t/stay', label: 'My stay', icon: 'home' },
         { to: '/t/cleaning', label: 'Cleaning', icon: 'broom' },
@@ -81,13 +100,19 @@ export default {
     inApp() { return !!session.user && session.verified && !this.$route.meta.gate && !this.$route.meta.tenant && !this.$route.meta.public && !this.$route.meta.bare; },
     inTenant() { return !!this.$route.meta.tenant; },
     // Which main tab the page belongs to (a unit or a repair counts as its tab), -1 for pages like Updates or My account
+    // A unit or a repair: the phone header shows Back instead of the logo
+    deep() { return this.$route.path.split('/').filter(Boolean).length > 1; },
     idx() { const p = this.$route.path; return this.tabs.findIndex(t => p === t.to || p.startsWith(t.to + '/')); }
   },
   watch: {
     // Going deeper (a unit, a repair) slides in from the right; coming back slides from the left; tab to tab just fades
     $route(to, from) { const d = r => r.path.split('/').filter(Boolean).length; this.dir = d(to) > d(from) ? 'push' : d(to) < d(from) ? 'pop' : 'fade'; },
     // Name for the avatar and side menu
-    inApp: { immediate: true, handler(v) { if (v && !me.profile) getOverview().catch(() => {}); } }
+    inApp: { immediate: true, handler(v) {
+      if (v && !me.profile) getOverview().catch(() => {});
+      if (v && firstVisit('wb-welcomed')) this.welcome = 'owner';
+    } },
+    inTenant: { immediate: true, handler(v) { if (v && firstVisit('wb-welcomed-t')) this.welcome = 'tenant'; } }
   },
   mounted() {
     window.addEventListener('online', () => (this.online = true));
@@ -96,6 +121,8 @@ export default {
   },
   methods: {
     icon, initials,
+    // Back from a unit or a repair: the previous page if there is one, else the list it belongs to
+    goBack() { if (window.history.state?.back) this.$router.back(); else this.$router.push('/' + this.$route.path.split('/')[1]); },
     reload() { this.update?.postMessage('skipWaiting'); }
   }
 };

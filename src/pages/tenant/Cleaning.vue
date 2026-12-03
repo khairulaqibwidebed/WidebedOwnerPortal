@@ -139,7 +139,7 @@
         </form>
       </div>
     </Loader>
-    <Transition name="sheet"><ConfirmDialog v-if="ask" title="Cancel this cleaning?" text="Widebed will be told straight away." ok-label="Cancel cleaning" cancel-label="Keep it" busy-label="Cancelling…" :busy="busy" @cancel="ask = false" @confirm="cancel" /></Transition>
+    <Teleport to="body"><Transition name="sheet"><ConfirmDialog v-if="ask" title="Cancel this cleaning?" text="Widebed will be told straight away." ok-label="Cancel cleaning" cancel-label="Keep it" busy-label="Cancelling…" :busy="busy" @cancel="ask = false" @confirm="cancel" /></Transition></Teleport>
   </div>
 </template>
 

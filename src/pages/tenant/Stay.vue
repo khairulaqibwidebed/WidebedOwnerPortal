@@ -61,7 +61,7 @@
         </div>
       </div>
     </Loader>
-    <Transition name="sheet"><ConfirmDialog v-if="ask" title="Sign out?" text="You will need your booking no. and password to come back in." ok-label="Yes, sign out" cancel-label="Stay signed in" busy-label="Signing out…" :busy="false" @cancel="ask = false" @confirm="out" /></Transition>
+    <Teleport to="body"><Transition name="sheet"><ConfirmDialog v-if="ask" title="Sign out?" text="You will need your booking no. and password to come back in." ok-label="Yes, sign out" cancel-label="Stay signed in" busy-label="Signing out…" :busy="false" @cancel="ask = false" @confirm="out" /></Transition></Teleport>
   </div>
 </template>
 

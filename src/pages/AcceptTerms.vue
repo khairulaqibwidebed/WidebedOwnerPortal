@@ -14,8 +14,8 @@
       <button class="btn block" :class="{ 'is-busy': busy }" :disabled="!agree || busy" @click="accept">{{ busy ? (ms ? 'Menyimpan…' : 'Saving…') : (ms ? 'Setuju dan teruskan' : 'Agree and continue') }}</button>
       <p class="center"><button class="link-btn" style="color: var(--mute)" @click="ask = true">{{ ms ? 'Log keluar' : 'Sign out' }}</button></p>
     </div>
-    <Transition name="sheet"><ConfirmDialog v-if="ask" :title="ms ? 'Log keluar?' : 'Sign out?'" :text="ms ? 'Anda perlu e-mel dan kata laluan untuk log masuk semula.' : 'You will need your email and password to sign in again.'" :ok-label="ms ? 'Log keluar' : 'Yes, sign out'" :cancel-label="ms ? 'Batal' : 'Cancel'" :busy-label="ms ? 'Sedang log keluar…' : 'Signing out…'" :busy="leaving" @cancel="ask = false" @confirm="out" /></Transition>
-    <Transition name="sheet"><LegalModal v-if="modal" v-model:ms="ms" :start="modal" @close="modal = ''" /></Transition>
+    <Teleport to="body"><Transition name="sheet"><ConfirmDialog v-if="ask" :title="ms ? 'Log keluar?' : 'Sign out?'" :text="ms ? 'Anda perlu e-mel dan kata laluan untuk log masuk semula.' : 'You will need your email and password to sign in again.'" :ok-label="ms ? 'Log keluar' : 'Yes, sign out'" :cancel-label="ms ? 'Batal' : 'Cancel'" :busy-label="ms ? 'Sedang log keluar…' : 'Signing out…'" :busy="leaving" @cancel="ask = false" @confirm="out" /></Transition></Teleport>
+    <Teleport to="body"><Transition name="sheet"><LegalModal v-if="modal" v-model:ms="ms" :start="modal" @close="modal = ''" /></Transition></Teleport>
   </AuthPage>
 </template>
 <script>

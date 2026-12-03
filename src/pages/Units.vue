@@ -2,7 +2,7 @@
   <div class="stack lg">
     <div class="page-head"><h1 class="hi">My units</h1>
       <p class="soft" v-if="units.length">{{ units.length }} {{ units.length === 1 ? 'unit' : 'units' }} in {{ groups.length }} {{ groups.length === 1 ? 'building' : 'buildings' }}. Tap one to see more.</p></div>
-    <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
+    <Loader :loading="loading" :error="error" :count="2" :rows="3" photo @retry="load">
       <div v-if="!units.length" class="card empty"><span class="bubble" v-html="icon('building')"></span><b>No units yet</b><span>No units are linked to your account yet. Please contact Widebed.</span></div>
       <section v-for="g in groups" :key="g.key" class="stack">
         <div style="display: flex; align-items: center; gap: 14px">

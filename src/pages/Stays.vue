@@ -41,7 +41,7 @@
         <p class="soft small" style="display: flex; gap: 8px; align-items: center"><span v-html="icon('shield', 18)" style="color: var(--ok)"></span>Guest names are kept private.</p>
       </div>
     </Loader>
-    <Transition name="sheet"><BookingRequestModal v-if="asking" :units="units" :unit-id="unitId" :preselect="preselect" :taken="busy" :today="today" @close="asking = false" @sent="load(true)" /></Transition>
+    <Teleport to="body"><Transition name="sheet"><BookingRequestModal v-if="asking" :units="units" :unit-id="unitId" :preselect="preselect" :taken="busy" :today="today" @close="asking = false" @sent="load(true)" /></Transition></Teleport>
   </div>
 </template>
 <script>

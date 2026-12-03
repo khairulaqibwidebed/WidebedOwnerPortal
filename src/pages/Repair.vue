@@ -29,7 +29,7 @@
         </section>
       </div>
     </Loader>
-    <Transition name="sheet"><Viewer v-if="view" :items="view.items" :start="view.start" @close="view = null" /></Transition>
+    <Teleport to="body"><Transition name="sheet"><Viewer v-if="view" :items="view.items" :start="view.start" @close="view = null" /></Transition></Teleport>
   </div>
 </template>
 <script>

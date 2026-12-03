@@ -26,7 +26,7 @@
         <button class="btn line block" @click="ask = true"><span v-html="icon('logout', 20)"></span>Sign out</button>
       </div>
     </Loader>
-    <Transition name="sheet"><ConfirmDialog v-if="ask" title="Sign out?" text="You will need your email and password to come back in." ok-label="Yes, sign out" cancel-label="Stay signed in" busy-label="Signing out…" :busy="leaving" @cancel="ask = false" @confirm="out" /></Transition>
+    <Teleport to="body"><Transition name="sheet"><ConfirmDialog v-if="ask" title="Sign out?" text="You will need your email and password to come back in." ok-label="Yes, sign out" cancel-label="Stay signed in" busy-label="Signing out…" :busy="leaving" @cancel="ask = false" @confirm="out" /></Transition></Teleport>
   </div>
 </template>
 <script>

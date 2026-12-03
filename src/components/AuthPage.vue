@@ -1,17 +1,29 @@
 <template>
-  <!-- Sign-in and account set-up pages: a Widebed photo behind (half transparent) and a white card on top -->
+  <!-- Sign-in and account set-up pages. Phones and half-screen: a dark Widebed photo behind and a white card on top.
+       Desktop: two columns, the photo on the left and the form on the right, so it fits one screen. -->
   <div class="auth">
-    <div class="auth-bg" aria-hidden="true"><img :src="kind === 'tenant' ? '/img/bg-tenant.jpg' : '/img/signin-owner.jpg'" alt="" /></div>
-    <section class="auth-card">
-      <div class="auth-top" v-if="$slots.top"><slot name="top" /></div>
-      <div class="auth-head" v-if="title">
-        <img src="/logo.png" alt="Widebed" />
-        <span class="tag coral" v-if="badge">{{ badge }}</span>
-        <h1>{{ title }}</h1>
-        <p class="soft" v-if="sub">{{ sub }}</p>
+    <aside class="auth-art">
+      <img :src="kind === 'tenant' ? '/img/bg-tenant.jpg' : '/img/signin-owner.jpg'" alt="" aria-hidden="true" />
+      <div class="auth-art-text">
+        <div class="a-brand"><img src="/logo.png" alt="" /><b>Widebed</b></div>
+        <div class="a-copy">
+          <h2>{{ kind === 'tenant' ? 'Your stay, made easy.' : 'Your home, looked after.' }}</h2>
+          <p>{{ kind === 'tenant' ? 'Your dates, your door code and cleaning in one place.' : 'See your units, bookings, payments and repairs in one place.' }}</p>
+        </div>
       </div>
-      <slot />
-    </section>
+    </aside>
+    <div class="auth-side">
+      <section class="auth-card">
+        <div class="auth-top" v-if="$slots.top"><slot name="top" /></div>
+        <div class="auth-head" v-if="title">
+          <img src="/logo.png" alt="Widebed" />
+          <span class="tag coral" v-if="badge">{{ badge }}</span>
+          <h1>{{ title }}</h1>
+          <p class="soft" v-if="sub">{{ sub }}</p>
+        </div>
+        <slot />
+      </section>
+    </div>
   </div>
 </template>
 <script>
