@@ -1,73 +1,97 @@
 <template>
-  <div class="swipearea">
-    <template v-if="!unitId"><h1 class="page-h">Check-ins and check-outs</h1>
-    <p class="page-sub">Dates, nights and the gross rental of each stay. Showing the last 14 months and the next 3 months.</p></template>
+  <!-- Bookings (was "Check-ins and check-outs"). On a unit page it shows that unit only (unitId). Logic unchanged. -->
+  <div class="stack lg">
+    <div v-if="!unitId" class="page-head" style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+      <div><h1 class="hi">Bookings</h1><p class="soft">Who is coming, when, and the rent for each stay.</p></div>
+    </div>
     <Loader :loading="loading" :error="error" @retry="load">
-      <div class="reqbar"><button type="button" class="btn small" @click="asking = true">Request a booking</button><span class="hint">Book your own unit for a stay. Widebed confirms it.</span></div>
-      <div class="seg" style="--n:2" :style="{ '--i': tab === 'up' ? 0 : 1 }"><button :class="{ on: tab === 'up' }" @click="tab = 'up'">Upcoming ({{ upcoming.length }})</button><button :class="{ on: tab === 'past' }" @click="tab = 'past'">Past ({{ past.length }})</button></div>
-      <UnitFilterBar v-if="!unitId" :units="codes" v-model="pick" />
-      <SwipeTabs :model-value="tab" :ids="['up', 'past']" :disabled="!!unitId" @update:model-value="tab = $event">
-        <template v-for="id in ['up', 'past']" :key="id" #[id]>
-          <div v-if="!listFor(id).length" class="empty">Nothing to show here.</div>
-          <div class="grid stagger">
-          <div v-for="(s, i) in listFor(id)" :key="s.id || i" class="card stripe" :class="{ green: now(s) || (s.req && s.status === 'confirmed'), amber: s.req && s.status === 'pending' }">
-            <div class="card-h">
-              <div class="title" v-if="!unitId">{{ s.unit }} <span class="sub" style="font-weight:400">· {{ s.property }}</span></div>
-              <span v-if="s.req" class="chip" :class="{ green: s.status === 'confirmed', amber: s.status === 'pending' }">{{ { pending: 'Requested', confirmed: 'Booked', declined: 'Declined' }[s.status] }}</span>
-              <span v-else-if="now(s)" class="chip green">Staying now</span>
+      <div class="stack">
+        <button type="button" class="btn block" @click="asking = true"><span v-html="icon('plus', 20)"></span>Book my own unit</button>
+        <div class="pills" role="tablist">
+          <button type="button" class="pill" role="tab" :aria-selected="tab === 'up'" :class="{ on: tab === 'up' }" @click="tab = 'up'">Coming up · {{ upcoming.length }}</button>
+          <button type="button" class="pill" role="tab" :aria-selected="tab === 'past'" :class="{ on: tab === 'past' }" @click="tab = 'past'">Past · {{ past.length }}</button>
+        </div>
+        <UnitFilterBar v-if="!unitId" :units="codes" v-model="pick" />
+        <SwipeTabs :model-value="tab" :ids="['up', 'past']" :disabled="!!unitId" @update:model-value="tab = $event">
+          <template v-for="id in ['up', 'past']" :key="id" #[id]>
+            <div v-if="!listFor(id).length" class="card empty"><span class="bubble" v-html="icon('cal')"></span><b>{{ id === 'up' ? 'No bookings coming up' : 'No past stays' }}</b><span>{{ id === 'up' ? 'New bookings will show here.' : 'Stays from the last 14 months show here.' }}</span></div>
+            <div class="grid-cards">
+              <div v-for="(s, i) in listFor(id)" :key="s.id || i" class="card" style="padding: 16px; display: grid; gap: 12px; align-content: start">
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+                  <b style="font-size: 16.5px">{{ s.unit }}</b><span v-if="!unitId" class="soft small">{{ s.property }}</span>
+                  <span style="margin-left: auto" v-if="s.req" class="tag" :class="{ green: s.status === 'confirmed', amber: s.status === 'pending' }">{{ { pending: 'Waiting for Widebed', confirmed: 'Booked', declined: 'Not booked' }[s.status] }}</span>
+                  <span style="margin-left: auto" v-else-if="now(s)" class="tag green">Staying now</span>
+                  <span style="margin-left: auto" v-else-if="id === 'up'" class="tag coral">Booked</span>
+                </div>
+                <div class="soft small" v-if="s.req" style="margin-top: -6px">Your own stay</div>
+                <div class="dates">
+                  <div class="datepill"><small>Check-in</small><b>{{ dm(s.arrival) }}</b><span>{{ weekday(s.arrival) }} {{ s.arrival.slice(0, 4) }}</span></div>
+                  <span class="tag" style="padding: 4px 10px; font-size: 12px; flex: none">{{ s.nights.toLocaleString('en-US') }} {{ s.nights === 1 ? 'night' : 'nights' }}</span>
+                  <div class="datepill"><small>Check-out</small><b>{{ dm(s.departure) }}</b><span>{{ weekday(s.departure) }} {{ s.departure.slice(0, 4) }}</span></div>
+                </div>
+                <div class="soft small" v-if="s.nights >= 60">{{ span(s.nights) }}</div>
+                <div class="soft" v-if="s.req && s.note">“{{ s.note }}”</div>
+                <div class="err" v-if="s.req && s.status === 'declined'">Widebed could not book these dates{{ s.declineReason ? ': ' + s.declineReason : '.' }}</div>
+                <div class="kv" v-if="s.grossRental != null" style="border-top: 1px solid var(--line)"><span>{{ s.grossPer === 'month' ? 'Rent per month' : 'Rent for this stay' }}</span><span class="num">{{ rm(s.grossRental) }}</span></div>
+                <button v-if="s.req && s.status === 'pending'" type="button" class="btn line sm block" :disabled="cancelling === s.id" @click="cancelReq(s)">{{ cancelling === s.id ? 'Cancelling…' : 'Cancel my request' }}</button>
+              </div>
             </div>
-            <div class="sub reqtag" v-if="s.req">Owner booking{{ s.status === 'pending' ? ' · waiting for Widebed to confirm' : '' }}</div>
-            <div class="dates">
-              <div class="d"><small>Check-in</small><b>{{ dmy(s.arrival) }}</b></div>
-              <div class="n"><span class="pill">{{ s.nights.toLocaleString('en-US') }} {{ s.nights === 1 ? 'night' : 'nights' }}</span><small v-if="s.nights >= 60">{{ span(s.nights) }}</small></div>
-              <div class="d"><small>Check-out</small><b>{{ dmy(s.departure) }}</b></div>
-            </div>
-            <div class="sub reqnote" v-if="s.req && s.note">“{{ s.note }}”</div>
-            <div class="err" v-if="s.req && s.status === 'declined'">Widebed could not book these dates{{ s.declineReason ? ': ' + s.declineReason : '.' }}</div>
-            <div class="reqact" v-if="s.req && s.status === 'pending'"><button type="button" class="link-btn" :disabled="cancelling === s.id" @click="cancelReq(s)">{{ cancelling === s.id ? 'Cancelling…' : 'Cancel request' }}</button></div>
-            <div class="row gross" v-if="s.grossRental != null"><span>{{ s.grossPer === 'month' ? 'Gross rental (per month)' : 'Gross rental' }}</span><span>{{ rm(s.grossRental) }}</span></div>
-          </div>
-          </div>
-        </template>
-      </SwipeTabs>
+          </template>
+        </SwipeTabs>
+        <p class="soft small" style="display: flex; gap: 8px; align-items: center"><span v-html="icon('shield', 18)" style="color: var(--ok)"></span>Guest names are kept private.</p>
+      </div>
     </Loader>
-    <Transition name="sheet"><BookingRequestModal v-if="asking" :units="units" :unit-id="unitId" :taken="busy" :today="today" @close="asking = false" @sent="load(true)" /></Transition>
+    <Transition name="sheet"><BookingRequestModal v-if="asking" :units="units" :unit-id="unitId" :preselect="preselect" :taken="busy" :today="today" @close="asking = false" @sent="load(true)" /></Transition>
   </div>
 </template>
 <script>
 import Loader from '@/components/Loader.vue';
 import UnitFilterBar from '@/components/UnitFilterBar.vue';
 import { call } from '@/lib/api.js';
+import { getOverview } from '@/lib/overview.js';
 import SwipeTabs from '@/components/SwipeTabs.vue';
 import BookingRequestModal from '@/components/BookingRequestModal.vue';
-import { dmy, rm } from '@/lib/format.js';
+import { icon } from '@/lib/icons.js';
+import { dmy, rm, weekday } from '@/lib/format.js';
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export default {
   props: { unitId: { type: String, default: '' } },
   components: { SwipeTabs, BookingRequestModal, Loader, UnitFilterBar },
-  data() { return { loading: true, error: '', stays: [], units: [], today: '', tab: 'up', pick: '', asking: false, cancelling: '', dmy, rm }; },
+  data() { return { loading: true, error: '', stays: [], units: [], today: '', tab: 'up', pick: '', asking: false, cancelling: '', preselect: '', dmy, rm }; },
   computed: {
     // Nights already taken (stays, and requests that are waiting or confirmed) for the calendar
     busy() { return this.stays.filter(s => !s.req || ['pending', 'confirmed'].includes(s.status)).map(s => ({ unit: s.unit, arrival: s.arrival, departure: s.departure })); },
     codes() { const q = this.tab === 'up' ? s => s.departure >= this.today : s => s.departure < this.today; return [...new Set(this.stays.filter(q).map(s => s.unit))].sort(); },
     shown() { return this.pick && this.codes.includes(this.pick) ? this.stays.filter(s => s.unit === this.pick) : this.stays; },
     upcoming() { return this.shown.filter(s => s.departure >= this.today).sort((a, b) => a.arrival.localeCompare(b.arrival)); },
-    past() { return this.shown.filter(s => s.departure < this.today); },
-    list() { return this.tab === 'up' ? this.upcoming : this.past; }
+    past() { return this.shown.filter(s => s.departure < this.today); }
   },
-  mounted() { this.load(); },
-  methods: { listFor(id) { return id === 'up' ? this.upcoming : this.past; }, span(n) { const y = Math.floor(n / 365), m = Math.round((n % 365) / 30.4); const t = []; if (y) t.push(y + (y === 1 ? ' yr' : ' yrs')); if (m) t.push(m + (m === 1 ? ' mo' : ' mos')); return '≈ ' + (t.join(' ') || '12 mos'); }, now(s) { return !s.req && s.arrival <= this.today && s.departure >= this.today; }, async load(quiet) {
+  mounted() {
+    // /stays?book=1 (Home's "Book my own unit") opens the request form; &unit=<id> picks the unit
+    if (!this.unitId && this.$route.query.book) { this.preselect = typeof this.$route.query.unit === 'string' ? this.$route.query.unit : ''; this.$router.replace({ query: {} }); this.openAfterLoad = true; }
+    this.load();
+  },
+  methods: {
+    icon, weekday,
+    dm(iso) { return iso ? `${+iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}` : ''; },
+    listFor(id) { return id === 'up' ? this.upcoming : this.past; },
+    span(n) { const y = Math.floor(n / 365), m = Math.round((n % 365) / 30.4); const t = []; if (y) t.push(y + (y === 1 ? ' year' : ' years')); if (m) t.push(m + (m === 1 ? ' month' : ' months')); return 'About ' + (t.join(' ') || '12 months'); },
+    now(s) { return !s.req && s.arrival <= this.today && s.departure >= this.today; },
+    async load(quiet) {
       if (!quiet) this.loading = true; this.error = '';
       try {
         // Stays, this owner's booking requests and (whole page only) the unit list for the request form
-        const [r, q, o] = await Promise.all([call('stays', { unitId: this.unitId }), call('bookingRequests', { unitId: this.unitId }), this.unitId ? null : call('overview')]);
+        const [r, q, o] = await Promise.all([call('stays', { unitId: this.unitId }), call('bookingRequests', { unitId: this.unitId }), this.unitId ? null : getOverview()]);
         const asStay = x => ({ ...x, req: true, nights: x.nights || 0 });
         this.stays = [...r.stays, ...q.requests.filter(x => x.status !== 'declined' || x.arrival >= r.today).map(asStay)]; this.today = r.today;
         this.units = o ? o.units.map(u => ({ id: u.id, code: u.code, property: u.property })) : [];
+        if (this.openAfterLoad) { this.openAfterLoad = false; this.asking = true; }
       } catch (e) { this.error = e.message; } finally { this.loading = false; }
     },
     async cancelReq(s) {
       this.cancelling = s.id;
       try { await call('cancelBookingRequest', { id: s.id }); await this.load(true); } catch (e) { this.error = e.message; } finally { this.cancelling = ''; }
-    } }
+    }
+  }
 };
 </script>

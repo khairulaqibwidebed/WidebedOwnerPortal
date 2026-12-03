@@ -1,25 +1,21 @@
 <template>
-  <router-link :to="{ path: `/maintenance/${t.id}`, query: fromUnit ? { from: t.unitId || fromUnit } : {} }" class="card stripe rcard clickable" :class="cls">
-    <div class="rtop">
-      <div class="title">{{ t.title }}</div>
-      <span class="chip" :class="cls">{{ t.status }}</span>
-      <span class="chev" aria-hidden="true">›</span>
+  <router-link :to="{ path: `/maintenance/${t.id}`, query: fromUnit ? { from: t.unitId || fromUnit } : {} }" class="card pad hov" style="display: grid; gap: 14px; color: var(--ink)">
+    <div style="display: flex; gap: 10px; align-items: flex-start">
+      <div style="min-width: 0"><b style="font-size: 16px">{{ t.title }}</b>
+        <div class="soft small"><template v-if="!fromUnit">{{ t.unit }} · </template>{{ t.date ? 'reported ' + dmy(t.date) : '' }}</div></div>
+      <span class="tag" :class="cls" style="margin-left: auto">{{ word }}</span>
     </div>
-    <div class="sub" style="margin:2px 0 0"><template v-if="!fromUnit">{{ t.unit }} · {{ t.property }}<template v-if="t.date"> · </template></template><template v-if="t.date">{{ dmy(t.date) }}</template></div>
-    <div class="rprog">
-      <div class="segs"><i v-for="n in STAGES.length" :key="n" :class="{ on: n <= step }" :style="{ '--k': n - 1 }"></i></div>
-      <span class="sub" style="margin:0">{{ t.status === 'Cancelled' ? 'Cancelled' : `Step ${step} of ${STAGES.length} · ${STAGES[step - 1]}` }}</span>
-    </div>
+    <RepairTrack :status="t.status" />
   </router-link>
 </template>
 <script>
-import { dmy, STAGES, stepOf } from '@/lib/format.js';
+import RepairTrack from '@/components/RepairTrack.vue';
+import { dmy } from '@/lib/format.js';
+import { repairWord, repairTone } from '@/lib/repairs.js';
 export default {
+  components: { RepairTrack },
   props: { t: { type: Object, required: true }, fromUnit: { type: String, default: '' } },
-  data() { return { dmy, STAGES }; },
-  computed: {
-    step() { return stepOf(this.t.status) + 1; },
-    cls() { return this.t.status === 'Completed' ? 'green' : this.t.status === 'In progress' ? 'amber' : ''; }
-  }
+  computed: { word() { return repairWord(this.t.status); }, cls() { return repairTone(this.t.status); } },
+  methods: { dmy }
 };
 </script>

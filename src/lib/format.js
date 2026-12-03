@@ -48,3 +48,13 @@ export const PW_RULES = [
   { id: 'sym', label: 'Symbol', ok: p => /[^A-Za-z0-9]/.test(p) }
 ];
 export const passwordProblem = p => (PW_RULES.every(r => r.ok(p || '')) ? '' : 'The password needs 8 or more characters with a capital letter, a small letter, a number and a symbol.');
+
+// Dec 2026 redesign: friendly dates and greetings
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const dayOf = iso => new Date(String(iso).slice(0, 10) + 'T00:00:00Z');
+// "Sun, 6 Dec" (or "Sunday, 6 Dec" with long = true)
+export const dayShort = (iso, long = false) => { if (!iso) return ''; const d = dayOf(iso); return isNaN(d) ? '' : `${(long ? DOWL : DOW)[d.getUTCDay()]}, ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+export const weekday = iso => { if (!iso) return ''; const d = dayOf(iso); return isNaN(d) ? '' : DOW[d.getUTCDay()]; };
+// "Good morning" in Malaysia time
+export const greeting = () => { const h = new Date(Date.now() + 8 * 3600e3).getUTCHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };

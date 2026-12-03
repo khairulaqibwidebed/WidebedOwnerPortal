@@ -40,7 +40,8 @@ export async function load(owner) {
     const from = day(cur?.from);
     const p = props[`properties/${u.propertyId}`] || {};
     const done = sts.filter(s => s.status === 'completed' && (!from || String(s.month) >= from.slice(0, 7))).sort((a, b) => String(b.month).localeCompare(String(a.month)));
-    return { id: u.id, code: u.unitCode, propertyId: u.propertyId || '', property: p.name || '', info: p.info || {}, details: u.info || {}, from, statements: done,
+    // photo: the property's picture, a Google Drive file ID set in the PMS (properties/{id}.photoFileId, optional, Dec 2026). Never sent to the browser.
+    return { id: u.id, code: u.unitCode, propertyId: u.propertyId || '', property: p.name || '', info: p.info || {}, details: u.info || {}, from, statements: done, photo: typeof p.photoFileId === 'string' ? p.photoFileId : '',
       arrangement: done.find(x => x.arrangementLabel)?.arrangementLabel || '', feePct: done.find(x => x.rates?.serviceFeePct != null)?.rates.serviceFeePct ?? null, fixed: !!done[0]?.fixed };
   }));
   const v = { rows };
