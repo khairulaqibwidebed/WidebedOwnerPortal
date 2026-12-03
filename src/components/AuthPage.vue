@@ -5,7 +5,7 @@
     <aside class="auth-art">
       <img :src="kind === 'tenant' ? '/img/bg-tenant.jpg' : '/img/signin-owner.jpg'" alt="" aria-hidden="true" />
       <div class="auth-art-text">
-        <div class="a-brand"><img src="/logo.png" alt="" /><b>Widebed</b></div>
+        <div class="a-brand"><img src="/logo-mark.png" alt="" /><b>Widebed</b></div>
         <div class="a-copy">
           <h2>{{ kind === 'tenant' ? 'Your stay, made easy.' : 'Your home, looked after.' }}</h2>
           <p>{{ kind === 'tenant' ? 'Your dates, your door code and cleaning in one place.' : 'See your units, bookings, payments and repairs in one place.' }}</p>
@@ -16,7 +16,7 @@
       <section class="auth-card">
         <div class="auth-top" v-if="$slots.top"><slot name="top" /></div>
         <div class="auth-head" v-if="title">
-          <img src="/logo.png" alt="Widebed" />
+          <img src="/logo-mark.png" alt="Widebed" />
           <span class="tag coral" v-if="badge">{{ badge }}</span>
           <h1>{{ title }}</h1>
           <p class="soft" v-if="sub">{{ sub }}</p>

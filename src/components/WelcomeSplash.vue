@@ -4,7 +4,7 @@
     <div v-if="show" class="splash" role="status" aria-live="polite" @click="close">
       <img class="splash-bg" :src="photo" alt="" aria-hidden="true" />
       <div class="splash-in">
-        <img class="splash-logo" src="/logo.png" alt="" />
+        <img class="splash-logo" src="/logo-mark.png" alt="" />
         <p class="splash-t1">{{ line }}</p>
         <h1 class="splash-t2" v-if="name">{{ name }}</h1>
       </div>

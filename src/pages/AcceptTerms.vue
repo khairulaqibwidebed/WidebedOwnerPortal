@@ -25,7 +25,7 @@ import LegalModal from '@/components/LegalModal.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import AuthPage from '@/components/AuthPage.vue';
 import { auth } from '@/firebase.js';
-import { call } from '@/lib/api.js';
+import { clearCalls, call } from '@/lib/api.js';
 import { session } from '@/lib/session.js';
 import { DISPUTE_DAYS } from '@/lib/legal.js';
 import { clearOverview } from '@/lib/overview.js';
@@ -55,7 +55,7 @@ export default {
       try { const r = await call('acceptTerms'); session.terms = r.terms; this.$router.replace('/home'); }
       catch (e) { this.error = e.message; } finally { this.busy = false; }
     },
-    async out() { this.leaving = true; try { await signOut(auth); session.terms = null; clearOverview(); this.ask = false; this.$router.replace('/login'); } finally { this.leaving = false; } }
+    async out() { this.leaving = true; try { clearCalls(); await signOut(auth); session.terms = null; clearOverview(); this.ask = false; this.$router.replace('/login'); } finally { this.leaving = false; } }
   }
 };
 </script>

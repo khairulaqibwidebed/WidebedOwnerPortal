@@ -5,7 +5,7 @@
     <Loader :loading="loading" :error="error" :count="2" :rows="3" photo @retry="load">
       <div v-if="!units.length" class="card empty"><span class="bubble" v-html="icon('building')"></span><b>No units yet</b><span>No units are linked to your account yet. Please contact Widebed.</span></div>
       <section v-for="g in groups" :key="g.key" class="stack">
-        <div style="display: flex; align-items: center; gap: 14px">
+        <div class="glass-head">
           <span class="bubble" v-html="icon('building', 24)"></span>
           <div style="min-width: 0"><h2 style="font-size: 20px; font-weight: 800">{{ g.property || 'Building' }}</h2>
             <p class="soft small" v-if="g.addr" style="display: flex; gap: 6px; align-items: center"><span v-html="icon('pin', 16)"></span>{{ g.addr }}</p></div>

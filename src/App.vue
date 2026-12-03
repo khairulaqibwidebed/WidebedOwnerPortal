@@ -11,52 +11,32 @@
       <WelcomeSplash v-else-if="welcome === 'tenant'" :name="tenantName" :line="tenantName ? 'Welcome home,' : 'Welcome home'" photo="/img/header.jpg" @done="welcome = ''" />
     </template>
 
-    <!-- Owner pages: bottom tabs on phones, an icon rail on half-screen windows, a side menu on desktops -->
-    <div v-if="inApp" class="shell owner">
+    <!-- Owner and tenant pages share one layout: bottom tabs on phones, an icon rail on half-screen windows, a side menu on desktops -->
+    <div v-if="inApp || inTenant" class="shell" :class="inTenant ? 'tenant' : 'owner'">
       <aside class="sidenav">
-        <router-link to="/home" class="brand"><img src="/logo.png" alt="Widebed" /><b>Widebed</b></router-link>
+        <router-link :to="homePath" class="brand" aria-label="Widebed home"><img class="mark" src="/logo-mark.png" alt="" /><img class="word" src="/logo-wordmark.png" alt="Widebed · Happy home away from home" /></router-link>
         <nav aria-label="Main">
-          <router-link v-for="(t, i) in tabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span v-html="icon(t.icon)"></span><span>{{ t.label }}</span></router-link>
+          <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span v-html="icon(t.icon)"></span><span>{{ t.label }}</span></router-link>
         </nav>
-        <router-link to="/profile" class="me" title="My account"><span class="avatar">{{ initials(me.profile?.name) }}</span><div><b>{{ me.profile?.name || 'My account' }}</b><span>Owner</span></div></router-link>
+        <router-link :to="acctPath" class="me" :class="{ on: $route.path === acctPath }" title="My account"><span class="avatar" v-html="letter"></span><div><b>{{ whoName }}</b><span>{{ inTenant ? 'Tenant' : 'Owner' }}</span></div><span class="go" v-html="icon('chev', 16)"></span></router-link>
       </aside>
       <div class="main">
         <div class="deco" aria-hidden="true"><img src="/img/header.jpg" alt="" /></div>
         <div class="blob a" aria-hidden="true"></div><div class="blob b" aria-hidden="true"></div>
-        <!-- Phones: a header that stays on top (logo or Back, the page name, Updates, My account). Bigger screens: Updates and My account at the top right. -->
+        <!-- Phones: a header that stays on top (logo or Back, the page name, Updates, My account). Bigger screens: those buttons at the top right. -->
         <header class="topbar">
           <button v-if="deep" type="button" class="tb-back" aria-label="Back" @click="goBack"><span v-html="icon('chevl', 20)"></span></button>
-          <router-link v-else to="/home"><img src="/logo.png" alt="Widebed home" class="logo" /></router-link>
+          <router-link v-else :to="homePath"><img src="/logo-mark.png" alt="Widebed home" class="logo" /></router-link>
           <div class="tb-title">{{ $route.meta.title }}</div>
           <div class="tb-right">
-            <router-link to="/updates" class="icon-link" aria-label="Updates"><span v-html="icon('bell', 20)"></span><span v-if="updates.fresh" class="dot"></span></router-link>
-            <router-link to="/profile" class="avatar" aria-label="My account">{{ initials(me.profile?.name) }}</router-link>
+            <router-link v-if="!inTenant" to="/updates" class="icon-link" aria-label="Updates"><span v-html="icon('bell', 20)"></span><span v-if="updates.fresh" class="dot"></span></router-link>
+            <router-link :to="acctPath" class="avatar" aria-label="My account" v-html="letter"></router-link>
           </div>
         </header>
         <main class="page"><router-view v-slot="{ Component }"><Transition :name="'route-' + dir" mode="out-in"><component :is="Component" /></Transition></router-view></main>
       </div>
       <nav class="tabbar" aria-label="Main">
-        <router-link v-for="(t, i) in tabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span class="ic" v-html="icon(t.icon, 23)"></span><span>{{ t.short || t.label }}</span></router-link>
-      </nav>
-    </div>
-
-    <!-- Tenant pages (/t/...): bottom tabs on phones, a top bar on bigger screens -->
-    <div v-else-if="inTenant" class="shell tenant">
-      <div class="main">
-        <div class="deco" aria-hidden="true"><img src="/img/header.jpg" alt="" /></div>
-        <div class="blob a" aria-hidden="true"></div><div class="blob b" aria-hidden="true"></div>
-        <header class="ttop">
-          <img src="/logo.png" alt="" class="logo" /><b>Widebed</b>
-          <nav aria-label="Main"><router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span v-html="icon(t.icon)"></span>{{ t.label }}</router-link></nav>
-          <router-link to="/t/account" class="t-acct" :class="{ on: $route.path === '/t/account' }"><span class="avatar" v-html="tenantLetter || icon('user', 18)"></span>My account</router-link>
-        </header>
-        <!-- Phones: a header that stays on top; the round letter opens My account -->
-        <header class="topbar"><img src="/logo.png" alt="Widebed" class="logo" /><div class="tb-title">{{ $route.meta.title }}</div>
-          <div class="tb-right"><router-link to="/t/account" class="avatar" aria-label="My account" v-html="tenantLetter || icon('user', 19)"></router-link></div></header>
-        <main class="page tenant-page"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
-      </div>
-      <nav class="tabbar" aria-label="Main">
-        <router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span class="ic" v-html="icon(t.icon, 23)"></span><span>{{ t.label }}</span></router-link>
+        <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span class="ic" v-html="icon(t.icon, 23)"></span><span>{{ t.short || t.label }}</span></router-link>
       </nav>
     </div>
 
@@ -71,6 +51,7 @@ import { configured } from '@/firebase.js';
 import { icon } from '@/lib/icons.js';
 import { me, getOverview, initials } from '@/lib/overview.js';
 import { updates } from '@/lib/updates.js';
+import { call } from '@/lib/api.js';
 import WelcomeSplash from '@/components/WelcomeSplash.vue';
 import { watchBand } from '@/lib/band.js';
 import { stay, getStay } from '@/lib/stay.js';
@@ -108,8 +89,14 @@ export default {
     // A unit or a repair: the phone header shows Back instead of the logo
     tenantName() { return stay.s?.firstName || ''; },
     tenantLetter() { const n = stay.s?.firstName || ''; return n ? n[0].toUpperCase() : ''; },
-    deep() { return this.$route.path.split('/').filter(Boolean).length > 1; },
-    idx() { const p = this.$route.path; return this.tabs.findIndex(t => p === t.to || p.startsWith(t.to + '/')); }
+    deep() { return !this.inTenant && this.$route.path.split('/').filter(Boolean).length > 1; },
+    // The same layout for owners and tenants; only the menu, home page and account page differ
+    navTabs() { return this.inTenant ? this.tenantTabs : this.tabs; },
+    homePath() { return this.inTenant ? '/t/stay' : '/home'; },
+    acctPath() { return this.inTenant ? '/t/account' : '/profile'; },
+    whoName() { return this.inTenant ? (this.tenantName || 'My account') : (me.profile?.name || 'My account'); },
+    letter() { return this.inTenant ? (this.tenantLetter || icon('user', 18)) : initials(me.profile?.name); },
+    idx() { const p = this.$route.path; return this.navTabs.findIndex(t => p === t.to || p.startsWith(t.to + '/')); }
   },
   watch: {
     // Going deeper (a unit, a repair) slides in from the right; coming back slides from the left; tab to tab just fades
@@ -117,6 +104,8 @@ export default {
     // Name for the avatar and side menu
     inApp: { immediate: true, handler(v) {
       if (v && !me.profile) getOverview().catch(() => {});
+      // Load the other lists in the background, so the next page opens straight away (lib/api.js keeps them 60 seconds)
+      if (v) setTimeout(() => ['stays', 'payments', 'tickets', 'bookingRequests'].forEach(a => call(a).catch(() => {})), 300);
       if (v && firstVisit('wb-welcomed')) this.welcome = 'owner';
     } },
     inTenant: { immediate: true, handler(v) {

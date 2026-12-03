@@ -6,12 +6,16 @@
     </div>
     <Loader :loading="loading" :error="error" @retry="load">
       <div class="stack">
-        <button type="button" class="btn block" @click="asking = true"><span v-html="icon('plus', 20)"></span>Book my own unit</button>
-        <div class="pills" role="tablist">
-          <button type="button" class="pill" role="tab" :aria-selected="tab === 'up'" :class="{ on: tab === 'up' }" @click="tab = 'up'">Coming up · {{ upcoming.length }}</button>
-          <button type="button" class="pill" role="tab" :aria-selected="tab === 'past'" :class="{ on: tab === 'past' }" @click="tab = 'past'">Past · {{ past.length }}</button>
+        <!-- One row: Coming up / Past, the unit filter and a normal-size Book button (on a light card over the photo) -->
+        <div class="toolbar" :class="{ glass: !unitId }">
+          <div class="pills" role="tablist">
+            <button type="button" class="pill" role="tab" :aria-selected="tab === 'up'" :class="{ on: tab === 'up' }" @click="tab = 'up'">Coming up · {{ upcoming.length }}</button>
+            <button type="button" class="pill" role="tab" :aria-selected="tab === 'past'" :class="{ on: tab === 'past' }" @click="tab = 'past'">Past · {{ past.length }}</button>
+          </div>
+          <span v-if="!unitId && codes.length > 1" class="tb-sep" aria-hidden="true"></span>
+          <UnitFilterBar v-if="!unitId" :units="codes" v-model="pick" />
+          <button type="button" class="btn sm tb-book" @click="asking = true"><span v-html="icon('plus', 18)"></span>Book my own unit</button>
         </div>
-        <UnitFilterBar v-if="!unitId" :units="codes" v-model="pick" />
         <SwipeTabs :model-value="tab" :ids="['up', 'past']" :disabled="!!unitId" @update:model-value="tab = $event">
           <template v-for="id in ['up', 'past']" :key="id" #[id]>
             <div v-if="!listFor(id).length" class="card empty"><span class="bubble" v-html="icon('cal')"></span><b>{{ id === 'up' ? 'No bookings coming up' : 'No past stays' }}</b><span>{{ id === 'up' ? 'New bookings will show here.' : 'Stays from the last 14 months show here.' }}</span></div>

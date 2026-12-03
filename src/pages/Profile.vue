@@ -1,13 +1,14 @@
 <template>
-  <div class="stack lg" style="max-width: 760px">
-    <div class="page-head"><h1 class="hi">My account</h1></div>
+  <!-- Centred and narrow (640px), the same as the tenant's My account -->
+  <div class="stack lg acct-page">
+    <div class="page-head center"><h1 class="hi">My account</h1><p class="soft">Your sign-in details and the terms you agreed to.</p></div>
     <Loader :loading="loading" :error="error" :count="2" :rows="2" @retry="load">
       <div class="stack">
-        <section class="card pad" style="display: flex; align-items: center; gap: 14px">
-          <span class="avatar" style="width: 56px; height: 56px; font-size: 18px">{{ initials(profile.name) }}</span>
-          <div style="min-width: 0"><b style="font-size: 17px; display: block">{{ profile.name || '—' }}</b><span class="soft small" style="overflow-wrap: anywhere">{{ profile.email }}</span></div>
+        <section class="card pad acct-card">
+          <span class="avatar">{{ initials(profile.name) }}</span>
+          <b>{{ profile.name || '—' }}</b><span class="soft small" style="overflow-wrap: anywhere">{{ profile.email }}</span>
+          <p class="soft small" style="margin-top: 10px">To change your name or email, please contact Widebed.</p>
         </section>
-        <p class="soft small" style="padding: 0 4px">To change your name or email, please contact Widebed.</p>
         <router-link to="/terms" class="card item" style="border-radius: var(--r-card)">
           <span class="bubble sm" v-html="icon('doc', 20)"></span>
           <div><b style="display: block">Terms of Use and Privacy Notice</b><span class="soft small">{{ accepted ? `You agreed on ${accepted}. Tap to read.` : 'Tap to read how we use your information.' }}</span></div>
@@ -23,13 +24,14 @@
           <div v-if="pwErr" class="err pop" role="alert">{{ pwErr }}</div><div v-if="pwOk" class="ok pop">✓ Your password has been changed.</div>
           <button class="btn block" :class="{ 'is-busy': busy }" :disabled="busy || !ready">{{ busy ? 'Saving…' : 'Save new password' }}</button>
         </form>
-        <button class="btn line block" @click="ask = true"><span v-html="icon('logout', 20)"></span>Sign out</button>
+        <button class="btn line sm" style="justify-self: center" @click="ask = true"><span v-html="icon('logout', 18)"></span>Sign out</button>
       </div>
     </Loader>
     <Teleport to="body"><Transition name="sheet"><ConfirmDialog v-if="ask" title="Sign out?" text="You will need your email and password to come back in." ok-label="Yes, sign out" cancel-label="Stay signed in" busy-label="Signing out…" :busy="leaving" @cancel="ask = false" @confirm="out" /></Transition></Teleport>
   </div>
 </template>
 <script>
+import { clearCalls } from '@/lib/api.js';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, signOut } from 'firebase/auth';
 import Loader from '@/components/Loader.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
@@ -67,7 +69,7 @@ export default {
       } catch (e) { this.pwErr = friendlyAuthError(e); }
       finally { this.busy = false; }
     },
-    async out() { this.leaving = true; try { session.terms = null; clearOverview(); await signOut(auth); this.ask = false; this.$router.replace('/login'); } finally { this.leaving = false; } }
+    async out() { this.leaving = true; try { session.terms = null; clearOverview(); clearCalls(); await signOut(auth); this.ask = false; this.$router.replace('/login'); } finally { this.leaving = false; } }
   }
 };
 </script>

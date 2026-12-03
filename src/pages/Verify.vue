@@ -17,6 +17,7 @@
 </template>
 
 <script>
+import { clearCalls } from '@/lib/api.js';
 import { sendEmailVerification, signOut } from 'firebase/auth';
 import { auth } from '@/firebase.js';
 import { session } from '@/lib/session.js';
@@ -45,7 +46,7 @@ export default {
       catch (e) { this.error = friendlyAuthError(e); }
       finally { this.busy = false; }
     },
-    async out() { await signOut(auth); this.$router.replace('/login'); }
+    async out() { clearCalls(); await signOut(auth); this.$router.replace('/login'); }
   }
 };
 </script>

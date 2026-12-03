@@ -1,13 +1,14 @@
 <template>
   <!-- Tenant portal, My account: everything about the booking in one place (same data as My stay, api/tenant.js action 'stay'). -->
-  <div class="stack lg">
-    <div class="page-head acct-head">
-      <span class="acct-letter" aria-hidden="true">{{ s && s.firstName ? s.firstName[0].toUpperCase() : '' }}<span v-if="!s || !s.firstName" v-html="icon('user', 26)"></span></span>
-      <div><h1 class="hi">{{ s && s.firstName ? s.firstName : 'My account' }}</h1><p class="soft">{{ s ? `Booking ${s.bookingNo} · Tenant` : 'Tenant' }}</p></div>
-    </div>
+  <!-- Centred and narrow (640px), the same as the owner's My account -->
+  <div class="stack lg acct-page">
+    <div class="page-head center"><h1 class="hi">My account</h1><p class="soft">Your booking, unit and deposit.</p></div>
     <Loader :loading="loading" :error="error" :count="3" :rows="3" @retry="load(true)">
-      <div v-if="s" class="acct-grid">
-        <div class="stack">
+      <div v-if="s" class="stack">
+          <section class="card pad acct-card">
+            <span class="avatar" v-html="s.firstName ? s.firstName[0].toUpperCase() : icon('user', 26)"></span>
+            <b>{{ s.firstName || 'Tenant' }}</b><span class="soft small">Booking {{ s.bookingNo }} · Tenant</span>
+          </section>
           <section class="card pad sec">
             <h2 class="title">Your booking</h2>
             <div class="kv"><span>Booking no.</span><span>{{ s.bookingNo }}</span></div>
@@ -22,8 +23,6 @@
             <div class="kv" v-if="s.access && s.access.until"><span>You can sign in until</span><span>{{ dmy(s.access.until) }}</span></div>
             <p class="soft small note">Only someone with your booking no. and password can see your stay, so please keep your password private. Forgot it? Ask Widebed for a new one.</p>
           </section>
-        </div>
-        <div class="stack">
           <section class="card pad sec">
             <h2 class="title">Your unit</h2>
             <div class="kv"><span>Unit</span><span>{{ s.unit }}</span></div>
@@ -41,8 +40,7 @@
           <section class="card" style="overflow: hidden">
             <router-link to="/t/help" class="item"><span class="bubble sm green" v-html="icon('help', 19)"></span><b>Help and questions</b><span class="go" v-html="icon('chev', 18)"></span></router-link>
           </section>
-          <button class="btn line block" @click="ask = true"><span v-html="icon('logout', 20)"></span>Sign out</button>
-        </div>
+          <button class="btn line sm out" @click="ask = true"><span v-html="icon('logout', 18)"></span>Sign out</button>
       </div>
     </Loader>
     <Teleport to="body"><Transition name="sheet"><ConfirmDialog v-if="ask" title="Sign out?" text="You will need your booking no. and password to come back in." ok-label="Yes, sign out" cancel-label="Stay signed in" busy-label="Signing out…" :busy="false" @cancel="ask = false" @confirm="out" /></Transition></Teleport>
@@ -86,10 +84,7 @@ export default {
 };
 </script>
 <style scoped>
-.acct-head { display: flex; align-items: center; gap: 14px; }
-.acct-letter { width: 60px; height: 60px; border-radius: 50%; background: #fff; color: var(--accent-ink); font-size: 24px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex: none; box-shadow: var(--shadow); }
-.acct-grid { display: grid; gap: 16px; align-items: start; }
-@media (min-width: 900px) { .acct-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; } }
+.out { justify-self: center; }
 .sec { padding-top: 8px; padding-bottom: 8px; }
 .sec .title { padding: 10px 0 8px; }
 .note { padding: 6px 0 12px; }

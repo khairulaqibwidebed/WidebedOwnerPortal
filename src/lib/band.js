@@ -1,28 +1,24 @@
-// The dark city photo at the top of a page ends right below the page title, so nothing else ever sits on it.
-// - The titles above the first card (page title, Back link, cleaning step title) get the class "on-band" (white text).
-// - If the first card comes straight after the title, the photo runs a little under that card; otherwise it stops just below the title.
+// The city photo at the top of a page is half the screen tall; its lower half fades into the page (app.css .deco).
+// The titles above the first card (page title, Back link, cleaning step title) sit on its dark part: they get the class
+// "on-band" (white text). Labels further down that can sit on the photo use a light card (.glass-head, .toolbar.glass, .group-chip).
 const HEAD = '.page-head, .back, .step-head';
 const BLOCK = '.card, .hero, .sk-card, .ok, .err';
 const shown = el => el.getClientRects().length > 0;
 
 export function fitBand() {
   const shell = document.querySelector('.shell');
-  const deco = shell?.querySelector('.deco'), page = shell?.querySelector('.page');
-  if (!deco || !page) return;
+  const page = shell?.querySelector('.page'), deco = shell?.querySelector('.deco');
+  if (!page) return;
+  const photoEnd = deco ? deco.getBoundingClientRect().bottom - 40 : 0;
   let first = Infinity;
   for (const b of page.querySelectorAll(BLOCK)) if (shown(b)) { first = Math.min(first, b.getBoundingClientRect().top); }
-  let end = 0;
   for (const h of page.querySelectorAll(HEAD)) {
     const r = h.getBoundingClientRect();
     const on = shown(h) && r.top < first && !h.parentElement.closest(BLOCK);
     h.classList.toggle('on-band', on);
-    if (on) end = Math.max(end, r.bottom);
+    // a heading further down that still sits on the fading photo (e.g. a cleaning step under the last cleaning): a light card behind it
+    h.classList.toggle('glassy', !on && shown(h) && h.classList.contains('step-head') && r.top < photoEnd);
   }
-  const top = deco.getBoundingClientRect().top;
-  let bottom;
-  if (first !== Infinity && (!end || first - end <= 32)) bottom = first + 44;   // a card right below the title: run under it
-  else bottom = (end || page.getBoundingClientRect().top) + 22;                 // something else follows: stop below the title
-  deco.style.height = Math.max(96, Math.round(bottom - top)) + 'px';
 }
 
 // Re-fit when the page content changes (route change, data loaded, window resized)

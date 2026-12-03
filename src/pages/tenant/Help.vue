@@ -3,7 +3,7 @@
   <div class="stack lg">
     <div class="page-head"><h1 class="hi">Help</h1><p class="soft">Answers to common questions about your stay.</p></div>
     <section v-for="(g, gi) in faq" :key="g.title" class="stack" style="gap: 8px">
-      <span class="soft small" style="font-weight: 700; padding-left: 4px">{{ g.title }}</span>
+      <span class="group-chip">{{ g.title }}</span>
       <div class="card faq">
         <!-- Each answer slides open and closed smoothly; more than one can be open -->
         <div v-for="(q, i) in g.items" :key="q.q" class="faq-item" :class="{ open: opened[g.title + i] }">

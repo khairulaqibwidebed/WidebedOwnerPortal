@@ -32,6 +32,20 @@ Nothing is deployed. `main` and the live site are unchanged until you merge and 
 * **Desktop (1024px and up):** side menu with your name; content stops at 1180px so wide screens don't stretch.
 * Checked in Chrome at 320, 360, 390, 430, 640, 768, 800, 900, 1024, 1280, 1440 and 1920px: no sideways scrolling, no clipped text, no console errors on any page.
 
+## Round 4 (3 Dec 2026): logos, one layout for owners and tenants, faster pages
+
+* **Logos:** `public/logo-mark.png` (round WB) in the phone header, sign-in and welcome; `public/logo-wordmark.png` (WIDEBED, "Happy home away from home") at the top of the desktop side menu. The old `public/logo.png` is no longer used by the pages (the PWA icons and favicon are unchanged).
+* **Photo at the top:** half the screen tall; its lower half fades into the page colour. Labels that can sit on it (building names, the Bookings filter row, Help group names) are on a light card.
+* **Same layout for owners and tenants:** one shell in `App.vue`. Desktop: side menu (tenants: My stay, Cleaning, Help, and their name at the bottom for My account). Half-screen: icon rail. Phone: header and bottom tabs. Same widths, spacing and page animations.
+* **Bookings:** Coming up / Past, the unit filter and a normal-size "Book my own unit" button in one row. On a unit page the same row has Coming up / Past and the Book button.
+* **My account (owner and tenant):** centred, 640px wide.
+* **Faster pages (front end only):** `src/lib/api.js` keeps overview, stays, payments, tickets and booking requests for 60 seconds in the browser tab, never sends the same request twice at once, and loads them in the background right after sign-in. Asking for or cancelling a booking, accepting the terms and signing out clear it.
+* **Not done, needs your OK (server side):** run the API in Singapore (`"regions": ["sin1"]` in `vercel.json`) and one combined request for the Home page. See "Why pages load slowly" below.
+
+## Why pages load slowly
+
+Each request to `api/portal` does several Firestore reads one after another (check the sign-in with Google, find the owner, read units, properties, ownership and statements, then the page's own data). Vercel runs the API in Washington (USA) by default, so if the Firestore database is in Asia every read crosses the Pacific. Setting the API region near the database (for example `sin1`, Singapore) should cut most of the wait. Check the database location in the Firebase console first.
+
 ## Round 3 (3 Dec 2026): new photos, readable titles, tenant My account
 
 * **Photos:** the rooftop pool with the KL skyline (`public/img/header.jpg`) is behind the top of every page, owner and tenant, and behind the welcome animation. It is cropped so the KL Tower and the Petronas Twin Towers stay in view. The living room (`public/img/signin-owner.jpg`) is behind the owner sign-in. The old balcony photo (`bg-owner.jpg`) is removed. The tenant sign-in keeps `bg-tenant.jpg`.
@@ -64,7 +78,7 @@ Each building can show a photo on My units and the unit page. Without one, a sof
 
 ## Files
 
-New: `src/components/WelcomeSplash.vue`, `src/components/UnitAbout.vue` (round 2), `src/pages/Home.vue`, `src/pages/Updates.vue`, `src/pages/tenant/Login.vue`, `src/pages/tenant/Help.vue`,
+New: `src/lib/band.js`, `src/lib/stay.js`, `src/pages/tenant/Account.vue`, `public/logo-mark.png`, `public/logo-wordmark.png`, `public/img/header.jpg`, `src/components/WelcomeSplash.vue`, `src/components/UnitAbout.vue` (round 2), `src/pages/Home.vue`, `src/pages/Updates.vue`, `src/pages/tenant/Login.vue`, `src/pages/tenant/Help.vue`,
 `src/components/AuthPage.vue`, `PropertyPhoto.vue`, `RepairTrack.vue`,
 `src/lib/icons.js`, `overview.js` (shares the owner's units between pages), `updates.js`, `units.js`, `repairs.js`,
 `public/img/bg-owner.jpg`, `bg-tenant.jpg`, `signin-owner.jpg`.
