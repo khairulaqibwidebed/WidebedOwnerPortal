@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portal loading styles</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday product work: a picker, calm and exact
+   IDEA the portal's own Home screen, loaded again and again in each style
+   PICTURE a live mock of the owner Home screen that replays the chosen wait and arrival
+   COLOUR warm paper ground, deep coral accent, skeleton tone from the paper
+   TYPE Plus Jakarta Sans throughout, as in the portal
+   LAYOUT controls left and stage right on a laptop; title, stage, controls on a phone; spot demos below */
+:root{color-scheme:light dark;--bg:light-dark(#faf6f3,#16110e);--ink:light-dark(#2a1d17,#f3e9e3);--mute:light-dark(#7a6a62,#b3a39a);--card:light-dark(#fff,#211915);--line:light-dark(#ece2db,#352a24);--acc:light-dark(#C2452B,#F26D4D);--coral:#F26D4D;--tint:light-dark(#fdebe5,#3a221a);--skl:light-dark(#efe6e0,#2d231e);--shine:light-dark(rgba(255,255,255,.75),rgba(255,255,255,.07));--ease:cubic-bezier(.2,.7,.2,1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Plus Jakarta Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+h2{font-size:28px;line-height:1.1;letter-spacing:-.02em;margin:0 0 8px}
+h3{font-size:17px;margin:0}
+p{margin:0}.lede{color:var(--mute);max-width:62ch}
+.top{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:28px;margin-top:24px;align-items:start}
+.ctl{display:grid;gap:18px}
+.grp label{display:block;font-weight:700;font-size:14px;margin-bottom:8px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{font:600 14px/1 inherit;font-family:inherit;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;transition:transform .15s var(--ease),background .15s}
+.seg button:hover{transform:translateY(-1px)}
+.seg button:active{transform:translateY(1px) scale(.985);transition-duration:.09s}
+.seg button[aria-pressed=true]{background:var(--tint);border-color:transparent;color:var(--acc)}
+.seg button:focus-visible,.btn:focus-visible,.mini:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.note{font-size:14px;color:var(--mute);min-height:66px}
+.note b{color:var(--ink)}
+.cur{display:inline-block;font-size:12px;font-weight:700;color:var(--acc);background:var(--tint);border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:1px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;border-radius:14px;border:0;background:#C2452B;color:#fff;font:700 16px/1 inherit;font-family:inherit;cursor:pointer;transition:transform .15s var(--ease)}
+.btn:hover{transform:translateY(-1px)}.btn:active{transform:translateY(1px) scale(.985);transition-duration:.09s}
+/* the stage: a mock owner Home screen */
+.app{position:relative;background:var(--card);border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 1px 0 var(--line)}
+.abar{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.logo{width:30px;height:30px;border-radius:9px;background:var(--coral);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px}
+.abar .nm{font-weight:800}.abar .av{margin-left:auto;width:32px;height:32px;border-radius:50%;background:var(--tint);color:var(--acc);display:grid;place-items:center;font-weight:800;font-size:12px}
+.prog{position:absolute;left:0;right:0;top:0;height:3px;background:var(--coral);transform-origin:0 50%;transform:scaleX(0);opacity:0;z-index:3}
+.abody{position:relative;padding:20px 18px 22px;min-height:430px}
+.layer{display:grid;gap:16px}
+.hi{font-size:22px;font-weight:800;letter-spacing:-.01em}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tile{border:1px solid var(--line);border-radius:16px;padding:14px}
+.tile .k{font-size:13px;color:var(--mute)}.tile .v{font-size:22px;font-weight:800;white-space:nowrap;margin-top:4px}
+.units{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.unit{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.ph{aspect-ratio:4/3;display:block;width:100%}
+.unit .t{padding:10px 12px 12px}.unit .t b{display:block;font-size:14px}.unit .t span{font-size:13px;color:var(--mute)}
+.sk{position:absolute;inset:20px 18px 22px;opacity:0;pointer-events:none}
+.b{background:var(--skl);border-radius:10px;position:relative;overflow:hidden}
+.b::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--shine),transparent);transform:translateX(-100%)}
+.pill{position:absolute;right:18px;top:20px;display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--mute);background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:5px 11px;opacity:0;z-index:2}
+.pill i{width:12px;height:12px;border-radius:50%;border:2px solid var(--acc);border-right-color:transparent}
+/* phases */
+.app.wait .real{opacity:0}
+.app.wait[data-w=shimmer] .sk,.app.wait[data-w=pulse] .sk{animation:show .18s .15s var(--ease) forwards}
+.app.wait[data-w=shimmer] .b::after{animation:sweep 1.3s linear infinite}
+.app.wait[data-w=pulse] .b{animation:breathe 1.6s ease-in-out infinite}
+.app.wait[data-w=bar] .prog{opacity:1;animation:creep var(--d) cubic-bezier(.1,.6,.3,1) forwards}
+.app.wait[data-w=keep] .real{opacity:1}
+.app.wait[data-w=keep] .pill{animation:show .18s .15s forwards}
+.app.wait[data-w=keep] .pill i{animation:spin .7s linear infinite}
+.app.done .prog{transform:scaleX(1);opacity:0;transition:opacity .25s .1s}
+.app.done[data-a=rise] .real>*{animation:rise .34s var(--ease) both}
+.app.done[data-a=rise] .real>*:nth-child(2){animation-delay:.04s}
+.app.done[data-a=rise] .real>*:nth-child(3){animation-delay:.08s}
+.app.done[data-a=fade] .real{animation:show .2s var(--ease) both}
+.app.done.keep .real,.app.done.keep .real>*{animation:none}.app.done.keep .v{animation:show .25s var(--ease) both}
+@keyframes show{from{opacity:0}to{opacity:1}}
+@keyframes sweep{to{transform:translateX(100%)}}
+@keyframes breathe{50%{opacity:.5}}
+@keyframes creep{from{transform:scaleX(0)}to{transform:scaleX(.85)}}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.small{font-size:13px;color:var(--mute);margin-top:12px}
+/* spot demos */
+.spots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px;margin-top:20px}
+.spot{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;display:grid;gap:12px;align-content:start}
+.spot .stg{height:150px;border-radius:14px;background:var(--bg);display:grid;place-items:center;overflow:hidden;position:relative}
+.spot .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.spot p{font-size:14px;color:var(--mute)}
+.mini{font:700 14px/1 inherit;font-family:inherit;min-height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--acc);cursor:pointer;flex:none;transition:transform .15s var(--ease)}
+.mini:active{transform:translateY(1px) scale(.985)}
+.bb{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.bb .btn{min-height:42px;padding:0 14px;font-size:14px;min-width:96px;position:relative;overflow:hidden}
+.bb .btn.busy{opacity:.9}
+.bb .ring.busy::before{content:"";width:13px;height:13px;border-radius:50%;border:2px solid #fff;border-right-color:transparent;animation:spin .7s linear infinite}
+.bb .dots span{display:none;gap:4px}.bb .dots.busy span{display:flex}.bb .dots.busy em{display:none}
+.bb .dots i{width:6px;height:6px;border-radius:50%;background:#fff;animation:dot 1s ease-in-out infinite}.bb .dots i:nth-child(2){animation-delay:.15s}.bb .dots i:nth-child(3){animation-delay:.3s}
+@keyframes dot{50%{opacity:.35;transform:translateY(-2px)}}
+.bb .fill::after{content:"";position:absolute;inset:0;background:rgba(255,255,255,.22);transform-origin:0 50%;transform:scaleX(0)}
+.bb .fill.busy::after{animation:creep 1.6s ease-out forwards}
+.upd{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 14px}
+.upd .d{width:8px;height:8px;border-radius:50%;background:#2e9e6a}
+.upd .ar{width:14px;height:14px;display:none;color:var(--acc)}
+.upd.go .d{display:none}.upd.go .ar{display:block;animation:spin .8s linear infinite}
+.upd.swap span{animation:show .25s var(--ease) both}
+.pf{width:200px;border-radius:14px;overflow:hidden;position:relative;aspect-ratio:4/3}
+.pf .base{position:absolute;inset:0;background:linear-gradient(160deg,#e9a48c,#b9634b)}
+.pf svg{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.pf.go svg{animation:photo .45s var(--ease) .5s both}
+@keyframes photo{from{opacity:0;transform:scale(1.03)}to{opacity:1;transform:none}}
+.boot{display:grid;justify-items:center;gap:14px}
+.boot .logo{width:52px;height:52px;border-radius:15px;font-size:26px}
+.boot.go .logo{animation:breathe2 1.6s ease-in-out infinite}
+@keyframes breathe2{50%{transform:scale(.94);opacity:.75}}
+.boot .ln{width:90px;height:3px;border-radius:3px;background:var(--line);overflow:hidden}
+.boot .ln i{display:block;height:100%;width:40%;background:var(--coral);border-radius:3px;transform:translateX(-100%)}
+.boot.go .ln i{animation:slide 1.2s var(--ease) infinite}
+@keyframes slide{to{transform:translateX(250%)}}
+.ptr{width:190px;height:100%;position:relative}
+.ptr .sp{position:absolute;left:50%;top:10px;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;opacity:0}
+.ptr .sp i{width:12px;height:12px;border-radius:50%;border:2px solid var(--acc);border-right-color:transparent}
+.ptr .lst{position:absolute;inset:8px 0 0;display:grid;gap:8px;align-content:start}
+.ptr .lst div{height:30px;border-radius:9px;background:var(--card);border:1px solid var(--line)}
+.ptr.go .lst{animation:pull 1.6s var(--ease) both}
+.ptr.go .sp{animation:pullsp 1.6s var(--ease) both}.ptr.go .sp i{animation:spin .7s linear infinite}
+@keyframes pull{0%,100%{transform:none}20%,75%{transform:translateY(44px)}}
+@keyframes pullsp{0%,100%{opacity:0;transform:translateY(-10px)}20%,75%{opacity:1;transform:none}}
+.pg{width:180px;height:110px;position:relative}
+.pg div{position:absolute;inset:0;border-radius:12px;background:var(--card);border:1px solid var(--line);padding:12px;font-size:13px;font-weight:700}
+.pg .p2{opacity:0}
+.pg.go .p1{animation:out .18s ease both}.pg.go .p2{animation:rise .34s var(--ease) .1s both}
+@keyframes out{to{opacity:0}}
+.pick{background:var(--tint);border-radius:20px;padding:20px;margin-top:8px}
+.pick ul{margin:10px 0 0;padding-left:20px;display:grid;gap:6px}
+@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr)}.stagecol{order:-1}.note{min-height:0}}
+@media(max-width:560px){.tiles{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.tiles .tile:nth-child(3){display:none}.units{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.units .unit:nth-child(3){display:none}.tile .v{font-size:18px}.abody{min-height:380px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<main class="band"><div class="wrap">
+<h1>Loading styles for the owner and tenant portal</h1>
+<p class="lede">Pick what people see while a page waits, and how the page arrives. Press Replay to load the Home screen again in that style. Everything moves with opacity and position only, and stops for people who turn motion off.</p>
+
+<div class="top">
+ <div class="ctl">
+  <div class="grp"><label id="lw">While waiting</label><div class="seg" role="group" aria-labelledby="lw" id="w"></div></div>
+  <p class="note" id="wn"></p>
+  <div class="grp"><label id="la">When it arrives</label><div class="seg" role="group" aria-labelledby="la" id="a"></div></div>
+  <p class="note" id="an"></p>
+  <div class="grp"><label id="ld">How slow is the connection</label><div class="seg" role="group" aria-labelledby="ld" id="d"></div></div>
+  <div><button class="btn" id="go" type="button">Replay</button></div>
+ </div>
+ <div class="stagecol">
+  <div class="app" id="app" data-w="shimmer" data-a="rise">
+   <div class="prog"></div>
+   <div class="abar"><span class="logo">w</span><span class="nm">widebed</span><span class="av">AR</span></div>
+   <div class="abody">
+    <div class="pill"><i></i>Updating</div>
+    <div class="layer real" id="real"></div>
+    <div class="layer sk" aria-hidden="true">
+     <div class="b" style="height:26px;width:52%"></div>
+     <div class="tiles"><div class="b" style="height:78px"></div><div class="b" style="height:78px"></div><div class="b" style="height:78px"></div></div>
+     <div class="units"><div><div class="b" style="aspect-ratio:4/3"></div><div class="b" style="height:12px;width:70%;margin-top:12px"></div><div class="b" style="height:10px;width:45%;margin-top:8px"></div></div><div><div class="b" style="aspect-ratio:4/3"></div><div class="b" style="height:12px;width:70%;margin-top:12px"></div><div class="b" style="height:10px;width:45%;margin-top:8px"></div></div><div><div class="b" style="aspect-ratio:4/3"></div><div class="b" style="height:12px;width:70%;margin-top:12px"></div><div class="b" style="height:10px;width:45%;margin-top:8px"></div></div></div>
+    </div>
+   </div>
+  </div>
+  <p class="small">Names, units and amounts are sample data.</p>
+ </div>
+</div>
+</div></main>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Smaller spots that also wait</h2>
+<p class="lede">Each one plays when you press Replay on its card.</p>
+<div class="spots">
+ <div class="spot"><div class="stg"><div class="bb"><button class="btn ring" type="button">Save</button><button class="btn dots" type="button"><em>Save</em><span><i></i><i></i><i></i></span></button><button class="btn fill" type="button">Save</button></div></div>
+  <div class="row"><h3>Buttons that are saving</h3><button class="mini" data-run="bb" type="button">Replay</button></div>
+  <p>Left: spinning ring <span class="cur">In the portal now</span>. Middle: three dots. Right: the button fills as the request goes. For Save, Pay, Sign in and Submit repair.</p></div>
+ <div class="spot"><div class="stg"><div class="upd" id="upd"><i class="d"></i><svg class="ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg><span>Updated 2 min ago</span></div></div>
+  <div class="row"><h3>Live update marker</h3><button class="mini" data-run="upd" type="button">Replay</button></div>
+  <p>A quiet line that turns while the portal checks the PMS every 45 seconds, then says when it last updated. Nothing else on the page moves.</p></div>
+ <div class="spot"><div class="stg"><div class="pf" id="pf"><div class="base"></div><svg viewBox="0 0 200 150" preserveAspectRatio="xMidYMax slice" aria-label="Sample building photo"><defs><linearGradient id="sk1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6b9a0"/><stop offset="1" stop-color="#fbe3d6"/></linearGradient></defs><rect width="200" height="150" fill="url(#sk1)"/><circle cx="150" cy="40" r="16" fill="#fff3ea"/><rect x="20" y="50" width="44" height="100" fill="#9b4a36"/><rect x="70" y="30" width="56" height="120" fill="#c2452b"/><rect x="132" y="70" width="48" height="80" fill="#7e3a2a"/><g fill="#ffe7d9" opacity=".8"><rect x="80" y="42" width="8" height="8"/><rect x="96" y="42" width="8" height="8"/><rect x="112" y="42" width="8" height="8"/><rect x="80" y="60" width="8" height="8"/><rect x="96" y="60" width="8" height="8"/><rect x="112" y="60" width="8" height="8"/><rect x="28" y="62" width="8" height="8"/><rect x="44" y="62" width="8" height="8"/><rect x="140" y="82" width="8" height="8"/><rect x="156" y="82" width="8" height="8"/></g></svg></div></div>
+  <div class="row"><h3>Photo: colour first</h3><button class="mini" data-run="pf" type="button">Replay</button></div>
+  <p>The frame shows the photo's main colour at once, then the photo fades in. No grey box and no jump. For unit cards and the new property photos from the PMS.</p></div>
+ <div class="spot"><div class="stg"><div class="boot go" id="boot"><span class="logo">w</span><span class="ln"><i></i></span></div></div>
+  <div class="row"><h3>Opening the portal</h3><button class="mini" data-run="boot" type="button">Replay</button></div>
+  <p>The first open, before the account is known: the mark breathes over a thin line. It could replace the grey boot shapes on a cold start.</p></div>
+ <div class="spot"><div class="stg"><div class="ptr" id="ptr"><div class="sp"><i></i></div><div class="lst"><div></div><div></div><div></div></div></div></div>
+  <div class="row"><h3>Pull to refresh</h3><button class="mini" data-run="ptr" type="button">Replay</button></div>
+  <p>For tenants on a phone: pull the list down to ask the PMS straight away instead of waiting for the next check.</p></div>
+ <div class="spot"><div class="stg"><div class="pg" id="pg"><div class="p1">Payments</div><div class="p2">Repairs</div></div></div>
+  <div class="row"><h3>Moving between pages</h3><button class="mini" data-run="pg" type="button">Replay</button></div>
+  <p>The old page fades, the new one rises 8px. <span class="cur">In the portal now</span> through View Transitions.</p></div>
+</div>
+
+<div class="pick">
+ <h2>What I would use</h2>
+ <ul>
+  <li><b>Soft pulse</b> while waiting, in place of the shimmer: calmer on the warm paper, and it moves by opacity only, where the shimmer today repaints its gradient every frame.</li>
+  <li><b>Rise</b> when a page arrives the first time, and <b>Keep last data</b> with a gentle number fade on every later visit, which the cache already allows.</li>
+  <li><b>Top line</b> added for page changes that take longer than half a second.</li>
+  <li><b>Fill</b> for busy buttons, <b>colour first</b> for photos, the <b>live update marker</b> on Home and Payments.</li>
+ </ul>
+ <p class="small">Tell me which ones you want and I will build them into the portal. Nothing has changed in the code yet.</p>
+</div>
+</div></section>
+
+<script>
+{
+const W=[["shimmer","Shimmer",1,"Grey shapes of the page with a light sweeping across. <b>What the portal shows now.</b> Appears only if the wait is longer than 0.15 s."],
+["pulse","Soft pulse",0,"The same shapes breathe gently instead. Calmer, and cheaper for phones. Also waits 0.15 s before showing."],
+["bar","Top line",0,"No shapes: a thin coral line creeps across the top until the page is ready. Feels fastest on quick loads."],
+["keep","Keep last data",1,"Shows what you saw last time straight away with a small Updating mark, then swaps in fresh numbers. <b>The portal does this on repeat visits.</b>"]];
+const A=[["rise","Rise",1,"Greeting, tiles and units rise 8px into place, 40 ms apart. <b>What the portal does now</b> after a real wait."],
+["fade","Fade",0,"The whole page fades in together in 0.2 s. Quietest."],
+["none","Instant",0,"The page just appears. Best when loads are already fast."]];
+const D=[[250,"Fast"],[1200,"Normal"],[3000,"Slow 4G"]];
+const app=document.getElementById("app"),real=document.getElementById("real");
+let st={w:"shimmer",a:"rise",d:1200},ver=0,t1=0;
+const sky=["#f6b9a0","#a9cfe0","#f3d08a"],bld=[["#9b4a36","#c2452b","#7e3a2a"],["#3c6d86","#2f5568","#55869e"],["#a86d2c","#c9873a","#8a5520"]];
+function photo(i){const s=sky[i],b=bld[i];return `<svg class="ph" viewBox="0 0 160 120" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><rect width="160" height="120" fill="${s}"/><rect x="${14+i*6}" y="40" width="36" height="80" fill="${b[0]}"/><rect x="${56}" y="${22+i*6}" width="46" height="100" fill="${b[1]}"/><rect x="108" y="58" width="40" height="62" fill="${b[2]}"/><g fill="#fff" opacity=".55">${[0,1,2].map(r=>[0,1,2].map(c=>`<rect x="${64+c*13}" y="${34+i*6+r*16}" width="7" height="7"/>`).join("")).join("")}</g></svg>`}
+const DATA=[{pay:"RM 4,820",rep:"2 open",occ:"92%"},{pay:"RM 5,140",rep:"1 open",occ:"96%"}];
+const UNITS=[["Vista Residence A-12-3","Let until Mar 2027"],["The Mews B-7-1","Cleaning today"],["Riverside C-3-9","Booked this weekend"]];
+function render(){const v=DATA[ver%2];real.innerHTML=`<div class="hi">Good morning, Aisyah</div>
+<div class="tiles"><div class="tile"><div class="k">Payout this month</div><div class="v">${v.pay}</div></div><div class="tile"><div class="k">Repairs</div><div class="v">${v.rep}</div></div><div class="tile"><div class="k">Occupancy</div><div class="v">${v.occ}</div></div></div>
+<div class="units">${UNITS.map((u,i)=>`<div class="unit">${photo(i)}<div class="t"><b>${u[0]}</b><span>${u[1]}</span></div></div>`).join("")}</div>`}
+function seg(el,list,key,note){const box=document.getElementById(el);box.innerHTML=list.map(x=>`<button type="button" data-v="${x[0]}">${x[1]}</button>`).join("");
+ const sync=()=>{box.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v==st[key])));if(note){const it=list.find(x=>x[0]==st[key]);document.getElementById(note).innerHTML=it[3]+(it[2]&&!/portal/.test(it[3])?'<span class="cur">In the portal now</span>':"")}};
+ box.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;st[key]=key=="d"?+b.dataset.v:b.dataset.v;sync();play()});sync()}
+function play(){clearTimeout(t1);const keep=st.w=="keep";app.className="app";app.dataset.w=st.w;app.dataset.a=st.a;app.style.setProperty("--d",st.d+"ms");
+ if(!keep)render();void app.offsetWidth;app.classList.add("wait");
+ t1=setTimeout(()=>{if(keep){ver++;render()}app.classList.remove("wait");void app.offsetWidth;app.classList.add("done");if(keep)app.classList.add("keep")},st.d)}
+seg("w",W,"w","wn");seg("a",A,"a","an");seg("d",D.map(x=>[x[0],x[1]]),"d");
+document.getElementById("go").addEventListener("click",play);
+render();play();
+const runs={
+ bb(){document.querySelectorAll(".bb .btn").forEach(b=>{b.classList.remove("busy");void b.offsetWidth;b.classList.add("busy");setTimeout(()=>b.classList.remove("busy"),1700)})},
+ upd(){const u=document.getElementById("upd"),s=u.querySelector("span");u.classList.remove("swap");u.classList.add("go");s.textContent="Checking for changes";setTimeout(()=>{u.classList.remove("go");s.textContent="Updated just now";void u.offsetWidth;u.classList.add("swap")},1100)},
+ pf(){const p=document.getElementById("pf");p.classList.remove("go");void p.offsetWidth;p.classList.add("go")},
+ boot(){const b=document.getElementById("boot");b.classList.remove("go");void b.offsetWidth;b.classList.add("go")},
+ ptr(){const p=document.getElementById("ptr");p.classList.remove("go");void p.offsetWidth;p.classList.add("go")},
+ pg(){const p=document.getElementById("pg");p.classList.remove("go");void p.offsetWidth;p.classList.add("go")}};
+document.querySelectorAll("[data-run]").forEach(b=>b.addEventListener("click",()=>runs[b.dataset.run]()));
+document.querySelectorAll(".bb .btn").forEach(b=>b.addEventListener("click",runs.bb));
+runs.pf();runs.pg();
+}
+</script>
+</body>
+</html>

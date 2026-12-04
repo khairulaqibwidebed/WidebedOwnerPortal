@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { nextTick } from 'vue';
+import { nextTick, reactive } from 'vue';
 import { session, whenReady, keepTerms, keptTerms } from '@/lib/session.js';
 import { getOverview } from '@/lib/overview.js';
 import { call } from '@/lib/api.js';
@@ -48,6 +48,23 @@ const scrollBehavior = (to, from, saved) => {
 const termsOf = async () => (await getOverview()).terms || (await call('terms')).terms;
 const router = createRouter({ history: createWebHistory(), routes, scrollBehavior });
 
+// Top line (Dec 2026): a page change still waiting after half a second (slow connection, a page's code still on its way)
+// shows a thin coral line across the top (App.vue .navline); it finishes and fades once the new page is in. Not on first open,
+// which has its own loading shapes.
+export const navLine = reactive({ s: '' });
+let lineTimer = 0;
+router.beforeEach((to, from) => {
+  clearTimeout(lineTimer);
+  if (from.matched.length) lineTimer = setTimeout(() => { navLine.s = 'run'; }, 500);
+});
+function endLine() {
+  clearTimeout(lineTimer);
+  if (navLine.s !== 'run') return;
+  navLine.s = 'end';
+  setTimeout(() => { if (navLine.s === 'end') navLine.s = ''; }, 450);
+}
+router.afterEach(endLine);
+router.onError(endLine);
 router.beforeEach(async to => {
   await whenReady;
   // Old tenant links (/login?tab=tenant&b=DM-015&note=...) from emails and WhatsApp keep working

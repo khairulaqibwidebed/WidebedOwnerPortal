@@ -2,7 +2,7 @@
   <!-- Owner home (Dec 2026 redesign): what was paid, four shortcuts and what is happening now. Uses only data the portal already had. -->
   <div class="stack lg">
     <div class="page-head" style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap">
-      <div><p class="soft">{{ hello }},</p><h1 class="hi">{{ name }}</h1></div>
+      <div><p class="soft">{{ hello }},</p><h1 class="hi">{{ name }}</h1><LiveMark v-if="!loading" style="margin-top: 6px" /></div>
       <router-link :to="{ path: '/stays', query: { book: 1 } }" class="btn wide-only"><span v-html="icon('plus', 20)"></span>Book my own unit</router-link>
     </div>
     <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
@@ -44,6 +44,7 @@
 <script>
 import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
+import LiveMark from '@/components/LiveMark.vue';
 import { call } from '@/lib/api.js';
 import { getOverview } from '@/lib/overview.js';
 import { buildUpdates, noteUpdates } from '@/lib/updates.js';
@@ -52,7 +53,7 @@ import { rm, monthName, dayShort, greeting } from '@/lib/format.js';
 
 const ok = p => p.catch(() => null);   // one missing part does not stop the page
 export default {
-  components: { Loader },
+  components: { Loader, LiveMark },
   data() { return { loading: true, error: '', profile: null, units: [], stays: [], today: '', payments: [], tickets: [], requests: [], hello: greeting() }; },
   computed: {
     name() { return this.profile?.name || 'Welcome'; },

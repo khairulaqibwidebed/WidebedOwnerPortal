@@ -6,7 +6,8 @@
 // and reload quietly (no loading shapes). A change in the PMS shows within about a minute (the server keeps answers 30 s).
 import { reactive } from 'vue';
 
-export const live = reactive({ v: 0, at: 0 });
+// v: bumped when an answer changed; at: when the last check finished; busy: a check is running now (LiveMark.vue shows it)
+export const live = reactive({ v: 0, at: 0, busy: false });
 export const bump = () => { live.v++; };
 
 const EVERY = 45 * 1000, BACK = 15 * 1000;
@@ -15,8 +16,8 @@ let job = null, timer = 0, last = 0, running = false;
 async function tick(force = false) {
   if (!job || running || document.visibilityState !== 'visible' || !navigator.onLine) return;
   if (!force && Date.now() - last < EVERY - 1000) return;
-  running = true; last = Date.now();
-  try { await job(); live.at = Date.now(); } catch { /* offline or server busy: try again next time */ } finally { running = false; }
+  running = true; last = Date.now(); live.busy = true;
+  try { await job(); live.at = Date.now(); } catch { /* offline or server busy: try again next time */ } finally { running = false; live.busy = false; }
 }
 // fn: refreshes what this person's pages show (owner or tenant). One at a time; a second call replaces the first.
 export function startLive(fn) { job = fn; last = Date.now(); clearInterval(timer); timer = setInterval(() => tick(), EVERY); }

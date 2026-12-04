@@ -11,7 +11,7 @@
   <div v-else class="loaded" :class="{ rise: waited, calm: !waited && !settled }"><slot /></div>
 </template>
 <script>
-// Soft shimmering shapes while a page loads: `count` cards of `rows` lines each (with a photo block when `photo` is set).
+// Softly pulsing shapes while a page loads: `count` cards of `rows` lines each (with a photo block when `photo` is set).
 // Dec 2026: the shapes fade in only after 150 ms (app.css .sk-wait), so a quick load never flashes them. The first cards rise in
 // only when the page really waited (`rise`); a page that opens straight from the saved copy just appears (`calm`, for 1 s, so a
 // filter changed after that still gets its cards rising in).

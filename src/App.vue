@@ -3,6 +3,7 @@
   <template v-else>
     <Transition name="bar"><div v-if="!online" class="bar offline">You're offline. Pages you already opened may be out of date.</div></Transition>
     <Transition name="bar"><div v-if="update" class="bar update">A new version is ready. <button class="link-btn" @click="reload">Reload</button></div></Transition>
+    <div class="navline" :class="navLine.s" aria-hidden="true"></div>
     <div v-if="!configured" class="bar offline">This site is not connected to its Firebase project yet (VITE_FIREBASE_* settings are missing).</div>
 
     <!-- Welcome animation right after signing in (once per visit); kept apart from the v-if chain below -->
@@ -48,7 +49,7 @@
 
 <script>
 import { session, takeWelcome } from '@/lib/session.js';
-import router, { hasVT } from '@/router.js';
+import router, { hasVT, navLine } from '@/router.js';
 import { configured } from '@/firebase.js';
 import { icon } from '@/lib/icons.js';
 import { me, getOverview, initials } from '@/lib/overview.js';
@@ -71,7 +72,7 @@ function prefetch(tenant) {
 export default {
   components: { WelcomeSplash },
   data() {
-    return { welcome: '', vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, updates,
+    return { welcome: '', vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, updates, navLine,
       tenantTabs: [
         { to: '/t/stay', label: 'My stay', icon: 'home' },
         { to: '/t/cleaning', label: 'Cleaning', icon: 'broom' },

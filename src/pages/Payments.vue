@@ -1,7 +1,7 @@
 <template>
   <!-- Payments: grouped by month, a Statement and a Pay slip button for each unit. On a unit page it shows that unit only. Logic unchanged. -->
   <div class="stack lg">
-    <div v-if="!unitId" class="page-head"><h1 class="hi">Payments</h1><p class="soft">Money Widebed has paid to you. A month shows here once it is paid.</p></div>
+    <div v-if="!unitId" class="page-head"><h1 class="hi">Payments</h1><p class="soft">Money Widebed has paid to you. A month shows here once it is paid.</p><LiveMark v-if="!loading" style="margin-top: 8px" /></div>
     <Loader :loading="loading" :error="error" @retry="load">
       <div class="stack lg">
         <section v-if="!unitId && payments.length" class="hero" style="padding: 22px 24px">
@@ -42,6 +42,7 @@
 <script>
 import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
+import LiveMark from '@/components/LiveMark.vue';
 import UnitFilterBar from '@/components/UnitFilterBar.vue';
 import Viewer from '@/components/Viewer.vue';
 import { call, fileUrl } from '@/lib/api.js';
@@ -50,7 +51,7 @@ import { dmy, monthName, rm } from '@/lib/format.js';
 import { buildStatementPdf, loadPdfKit } from '@/lib/statement-pdf.js';
 export default {
   props: { unitId: { type: String, default: '' } },
-  components: { Loader, Viewer, UnitFilterBar },
+  components: { Loader, LiveMark, Viewer, UnitFilterBar },
   data() { return { loading: true, error: '', payments: [], pick: '', view: null, busy: {}, dmy, monthName, rm }; },
   computed: {
     codes() { return [...new Set(this.payments.map(p => p.unit))].sort(); },

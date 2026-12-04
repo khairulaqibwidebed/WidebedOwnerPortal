@@ -129,3 +129,13 @@ Not changed: Firebase settings, Firestore rules, `api/tenant.js`, `api/_cleaning
 * **PMS:** add the photo field (above).
 * **Background photos:** `header.jpg` (pool) and `signin-owner.jpg` (living room) are the photos you supplied; `bg-tenant.jpg` is from widebed.com. Swap any file in `public/img` to change it.
 * **Firestore rules tests** (`npm run test:rules`) need the Firebase emulator and were not run here. The rules file was not changed.
+
+## Round 7 – loading styles (Dec 2026)
+
+Picked from `design-proposal/loading-styles.html`:
+- Loading shapes pulse softly (opacity only) instead of the shimmer, which repainted its gradient every frame (`app.css .sk`).
+- Busy buttons fill from the left instead of a spinning ring (`.btn.is-busy::after`); every `is-busy` button gets it.
+- Page changes still waiting after 0.5 s show a thin coral line across the top (`router.js navLine`, `App.vue .navline`).
+- Property photos show their main colour first, kept per building in localStorage (`wb-tone:<propertyId>`), then fade in; a photo from the browser cache just appears so the page-change animation still has it (`PropertyPhoto.vue`).
+- Live update marker on Home and Payments: when the PMS was last checked, arrows turning during a check longer than 250 ms (`LiveMark.vue`, `live.busy`).
+- Kept as before: Rise on first arrival, keep-last-data on repeat visits.
