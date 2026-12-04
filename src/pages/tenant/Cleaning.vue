@@ -156,6 +156,7 @@
 import Loader from '@/components/Loader.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { tcall } from '@/lib/tenant.js';
+import { keepDraft, takeDraft } from '@/lib/drafts.js';
 import { rm, dateTime } from '@/lib/format.js';
 import { icon } from '@/lib/icons.js';
 
@@ -207,8 +208,12 @@ export default {
     },
     qrExt() { return /^data:image\/jpe?g/.test(this.info?.pay?.qr || '') ? '.jpg' : '.png'; }
   },
-  mounted() { this.load(); },
-  unmounted() { if (this.up.preview) URL.revokeObjectURL(this.up.preview); },
+  mounted() {
+    // The choices and the step are kept over a reload (lib/drafts.js). The payment screenshot is not.
+    this.dropDraft = keepDraft('cleaning', () => (this.mode && !this.busy && this.f.date ? { mode: this.mode, step: this.step, f: { ...this.f } } : null), () => this.busy || this.up.busy);
+    this.load();
+  },
+  unmounted() { this.dropDraft?.(); if (this.up.preview) URL.revokeObjectURL(this.up.preview); },
   methods: {
     dayText(d) { return d ? `${DOWL[new Date(d + 'T00:00:00Z').getUTCDay()]}, ${+d.slice(8, 10)} ${MONTH[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : ''; },
     when: dateTime,
@@ -234,9 +239,25 @@ export default {
     },
     async load() {
       this.loading = true; this.error = '';
-      try { this.apply(await tcall('cleaning')); }
+      try { this.apply(await tcall('cleaning')); this.putBack(takeDraft('cleaning')); }
       catch (e) { if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } }); this.error = e.message; }
       finally { this.loading = false; }
+    },
+    // A saved draft is checked against what is free now; anything no longer possible goes back to that step
+    putBack(d) {
+      if (!d?.f || !this.info.enabled) return;
+      if (d.mode === 'change' ? !this.r?.canChange : !this.info.canNew) return;
+      this.mode = d.mode === 'change' ? 'change' : 'new';
+      const f = { ...blank(), ...this.f, ...d.f };
+      if (!this.pickable.includes(f.date)) { f.date = ''; f.slotId = ''; }
+      else if (!(this.freeOf(f.date, f.slotId) > 0)) f.slotId = '';
+      if (!(this.info.types || []).some(t => t.id === f.typeId)) f.typeId = this.info.types?.length === 1 ? this.info.types[0].id : '';
+      if (f.payMethod === 'qr' && !this.info.pay?.qrOk) f.payMethod = 'cash';
+      this.f = f;
+      const missing = this.steps.findIndex(s => (s === 'day' && !f.date) || (s === 'time' && !f.slotId) || (s === 'type' && !f.typeId));
+      this.step = Math.max(0, Math.min(Number(d.step) || 0, this.steps.length - 1, missing < 0 ? Infinity : missing));
+      this.page = Math.max(0, this.months.indexOf(f.date.slice(0, 7)));
+      if (d.f.date && (!f.date || !f.slotId)) this.formErr = 'The time you picked is no longer free. Please choose again.';
     },
     startChange() { this.f = blank(); this.page = 0; this.step = 0; this.formErr = ''; this.msg = ''; this.mode = 'change'; },
     next() { this.formErr = ''; if (this.canNext) { this.step = Math.min(this.step + 1, this.steps.length - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); } },

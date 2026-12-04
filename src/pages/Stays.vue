@@ -53,6 +53,7 @@ import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import UnitFilterBar from '@/components/UnitFilterBar.vue';
 import { call } from '@/lib/api.js';
+import { keepDraft, takeDraft, peekDraft } from '@/lib/drafts.js';
 import { getOverview } from '@/lib/overview.js';
 import SwipeTabs from '@/components/SwipeTabs.vue';
 import BookingRequestModal from '@/components/BookingRequestModal.vue';
@@ -78,8 +79,14 @@ export default {
    
     // /stays?book=1 (Home's "Book my own unit") opens the request form; &unit=<id> picks the unit
     if (!this.unitId && this.$route.query.book) { this.preselect = typeof this.$route.query.unit === 'string' ? this.$route.query.unit : ''; this.$router.replace({ query: {} }); this.openAfterLoad = true; }
+    // Coming up / Past and the unit filter are kept over a reload (lib/drafts.js)
+    const name = 'stays:' + this.unitId, d = takeDraft(name);
+    if (d) { this.tab = d.tab === 'past' ? 'past' : 'up'; this.pick = String(d.pick || ''); }
+    this.dropDraft = keepDraft(name, () => ({ tab: this.tab, pick: this.pick }));
+    if (peekDraft('booking')?.scope === this.unitId) this.openAfterLoad = true;
     this.load();
   },
+  unmounted() { this.dropDraft?.(); },
   methods: {
     icon, weekday,
     dm(iso) { return iso ? `${+iso.slice(8, 10)} ${MON[+iso.slice(5, 7) - 1]}` : ''; },

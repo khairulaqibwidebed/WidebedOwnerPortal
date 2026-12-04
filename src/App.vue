@@ -154,7 +154,7 @@ export default {
     },
     // Back from a unit or a repair: the previous page if there is one, else the list it belongs to
     goBack() { if (window.history.state?.back) this.$router.back(); else this.$router.push('/' + this.$route.path.split('/')[1]); },
-    reload() { this.update?.postMessage('skipWaiting'); }
+    reload() { window.dispatchEvent(new Event('wb-reload')); this.update?.postMessage('skipWaiting'); }
   }
 };
 </script>

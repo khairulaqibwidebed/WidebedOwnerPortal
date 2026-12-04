@@ -32,6 +32,7 @@
 </template>
 <script>
 import { clearCalls } from '@/lib/api.js';
+import { clearDrafts } from '@/lib/drafts.js';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, signOut } from 'firebase/auth';
 import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
@@ -72,7 +73,7 @@ export default {
       } catch (e) { this.pwErr = friendlyAuthError(e); }
       finally { this.busy = false; }
     },
-    async out() { this.leaving = true; try { session.terms = null; clearOverview(); clearCalls(); await signOut(auth); this.ask = false; this.$router.replace('/login'); } finally { this.leaving = false; } }
+    async out() { this.leaving = true; try { session.terms = null; clearOverview(); clearCalls(); clearDrafts(); await signOut(auth); this.ask = false; this.$router.replace('/login'); } finally { this.leaving = false; } }
   }
 };
 </script>

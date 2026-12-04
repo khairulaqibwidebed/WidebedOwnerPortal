@@ -39,6 +39,7 @@ import Payments from '@/pages/Payments.vue';
 import Maintenance from '@/pages/Maintenance.vue';
 import SwipeTabs from '@/components/SwipeTabs.vue';
 import { getOverview } from '@/lib/overview.js';
+import { preloadPhotos } from '@/lib/photos.js';
 import { icon } from '@/lib/icons.js';
 
 const WIDE = '(min-width: 1024px)';
@@ -66,7 +67,11 @@ export default {
     go(id) { this.$router.replace({ query: id === 'details' || (this.wide && id === 'stays') ? {} : { tab: id } }); },
     async load(quiet = false) {
       if (!quiet) this.loading = true; this.error = '';
-      try { this.unit = (await getOverview()).units.find(u => u.id === this.$route.params.id) || null; if (!this.unit) this.error = 'This unit was not found.'; }
+      try {
+        const unit = (await getOverview()).units.find(u => u.id === this.$route.params.id) || null;
+        if (unit && !quiet) await preloadPhotos([unit]);   // the page and its photo appear together
+        this.unit = unit; if (!unit) this.error = 'This unit was not found.';
+      }
       catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; }
     }
   }
