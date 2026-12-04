@@ -1,10 +1,10 @@
 <template>
   <div class="stack lg">
-    <!-- Tenant portal, My stay (api/tenant.js action 'stay'). The door passcode stays hidden until "Tap to show my code". -->
+    <!-- Tenant portal, My stay (api/tenant.js action 'stay'). The door passcode stays hidden until "Show my code". -->
     <div class="page-head"><p class="soft">Welcome home,</p><h1 class="hi">{{ s && s.firstName ? s.firstName : 'Welcome' }}</h1></div>
     <Loader :loading="loading" :error="error" :count="3" :rows="3" @retry="load">
+      <!-- Dec 2026 redesign: booking card and door passcode side by side on desktops, the two tiles below -->
       <div v-if="s" class="stay-grid">
-        <div class="stack">
           <section class="hero">
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap">
               <span style="font-weight: 600">{{ [s.unit, s.property].filter(Boolean).join(' · ') }}</span>
@@ -22,26 +22,28 @@
             <p v-else style="font-size: 13px; margin-top: 12px">Booking {{ s.bookingNo }}{{ s.longTerm ? ' · monthly stay' : '' }}</p>
           </section>
 
-          <section class="card pad" style="display: grid; gap: 14px; justify-items: center; text-align: center">
-            <span class="bubble lg" v-html="icon('key', 26)"></span>
-            <div><b style="font-size: 18px">Door passcode</b><p class="soft small" v-if="s.door">Main door{{ s.door.expires ? ` · works until ${dmy(s.door.expires)}` : '' }}</p></div>
+          <!-- Door passcode. Hidden as ****** until "Show my code"; every character has a fixed spot and only Show/Hide changes, so nothing moves -->
+          <section class="card pad door">
+            <div class="door-head">
+              <span class="bubble sm" v-html="icon('key', 21)"></span>
+              <div><b>Door passcode</b><span class="soft small" v-if="s.door">Main door{{ s.door.expires ? ` · until ${dmy(s.door.expires)}` : '' }}</span></div>
+            </div>
             <template v-if="s.door">
-              <div class="code" :class="{ shown: showCode }" :aria-label="showCode ? 'Passcode ' + s.door.passcode.split('').join(' ') : 'Passcode hidden'">{{ showCode ? s.door.passcode : '••••••' }}</div>
-              <button type="button" class="btn block" :class="{ line: showCode }" @click="showCode = !showCode"><span v-html="icon('eye', 20)"></span>{{ showCode ? 'Hide my code' : 'Tap to show my code' }}</button>
-              <p class="soft small">It hides again when you leave this page. Please keep it to yourself.</p>
+              <div class="code" role="img" :aria-label="showCode ? 'Passcode ' + s.door.passcode.split('').join(' ') : 'Passcode hidden'">
+                <span v-for="(c, i) in codeChars" :key="i" :class="{ star: !showCode }" aria-hidden="true">{{ c }}</span>
+              </div>
+              <button type="button" class="btn line block show" :aria-pressed="showCode" @click="showCode = !showCode"><span class="ic" v-html="icon('eye', 20)"></span><span class="lbl"><span class="verb">{{ showCode ? 'Hide' : 'Show' }}</span>&nbsp;my code</span></button>
+              <p class="soft small center">Hides again when you leave. A new code shows here when it changes.</p>
             </template>
             <p v-else-if="s.doorLater" class="soft">Your door passcode shows here on your check-in day ({{ dmy(s.arrival) }}).</p>
             <p v-else-if="s.today > s.departure" class="soft">Your stay has ended, so the door passcode is no longer shown.</p>
             <p v-else class="soft">Your door passcode is not set yet. Widebed will send it to you before check-in.</p>
           </section>
-        </div>
 
-        <div class="stack">
-          <div class="tiles">
+          <div class="tiles wide">
             <router-link to="/t/cleaning" class="card tile"><span class="bubble" v-html="icon('broom')"></span><b>Book a cleaning</b><span class="soft small">Pick a day and time</span></router-link>
             <router-link to="/t/account" class="card tile"><span class="bubble green" v-html="icon('user')"></span><b>My account</b><span class="soft small">Booking, unit and deposit</span></router-link>
           </div>
-        </div>
       </div>
     </Loader>
   </div>
@@ -60,6 +62,8 @@ export default {
     s() { return stay.s; },
     // Which night of the stay it is today (0 before check-in or after check-out)
     night() { const s = this.s; if (!s?.today || s.today < s.arrival || s.today >= s.departure) return 0; return Math.round((Date.parse(s.today) - Date.parse(s.arrival)) / 864e5) + 1; },
+    // The passcode as single characters, or one * per character while hidden (same count, so the box never changes)
+    codeChars() { const c = String(this.s?.door?.passcode || ''); return this.showCode ? c.split('') : c.split('').map(() => '*'); },
     progress() { return this.s?.nights ? Math.max(3, Math.min(100, Math.round(this.night / this.s.nights * 100))) : 0; }
   },
   mounted() { this.load(); },
@@ -79,11 +83,24 @@ export default {
 </script>
 
 <style scoped>
-.stay-grid { display: grid; gap: 16px; align-items: start; }
+.stay-grid { display: grid; gap: 16px; align-items: stretch; }
+.stay-grid .tiles.wide { grid-column: 1 / -1; }
 @media (min-width: 900px) { .stay-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; } }
 .hero-dates { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin-top: 16px; }
 .hero-dates small { display: block; font-size: 12.5px; opacity: .85; } .hero-dates b { display: block; font-size: 18px; font-weight: 800; } .hero-dates span { font-size: 12.5px; opacity: .85; }
 .nights { background: #ffffff26; border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 700; }
-.code { font-size: 32px; font-weight: 800; letter-spacing: .4em; padding-left: .4em; color: #c9bdb6; font-variant-numeric: tabular-nums; }
-.code.shown { color: var(--ink); }
+.door { display: flex; flex-direction: column; gap: 12px; }
+.door-head { display: flex; align-items: center; gap: 12px; }
+.door-head div { display: grid; min-width: 0; }
+.door-head b { font-size: 16px; }
+.code { display: flex; align-items: center; justify-content: center; gap: 6px; height: 56px; border-radius: 14px; background: #fff8f5; box-shadow: inset 0 0 0 1px var(--tint-line); }
+.code span { width: 30px; height: 36px; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 28px; line-height: 1; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.code span.star { font-size: 30px; padding-top: 10px; box-sizing: border-box; }
+.show { min-height: 48px; font-size: 15px; }
+.show .ic { display: flex; flex: none; }
+.show .lbl { display: inline-flex; white-space: nowrap; }
+.show .verb { width: 2.9em; text-align: right; }
+@media (min-width: 900px) { .door { justify-content: center; } }
+/* Loading shapes in the same places as the cards that come (booking | passcode, tiles below), so nothing jumps */
+@media (min-width: 900px) { .sk-wait { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; } .sk-wait > :nth-child(3) { grid-column: 1 / -1; } .sk-wait > * { margin: 0; } }
 </style>

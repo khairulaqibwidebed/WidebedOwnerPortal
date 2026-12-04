@@ -13,19 +13,17 @@
 //   ticketFiles { id }      -> { files }                              photos and videos of one ticket
 // Everything is read from the PMS with the server's own key and cut down to this owner's units. Nothing is written to the PMS.
 import { randomUUID } from 'node:crypto';
-import { HttpError, caller, ownerOf, pms, portal, setDoc, query, getDoc, driveToken, listFolder, payslipFolder, lower, myDay, monthsBack, send, fail } from './_lib.js';
+import { HttpError, caller, ownerOf, pms, portal, setDoc, query, getDoc, driveToken, listFolder, payslipFolder, lower, myDay, monthsBack, send, fail, cached } from './_lib.js';
 import { load, day, nightsOf, fileLines, ticketOf, statementOf } from './_data.js';
 
 // Terms of Use / Privacy Notice: bump this date when the text changes so everyone is asked to agree again (KEEP IN STEP with src/lib/legal.js)
 const TERMS_VERSION = '2026-11-27-v1';
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o?.[k] != null && o[k] !== '').map(k => [k, o[k]]));
 
-const staysCache = new Map();
-async function staysCached(key, rows) {
-  const hit = staysCache.get(key);
-  if (hit && Date.now() - hit.at < 30000) return hit.v;
-  const v = await stays(rows); staysCache.set(key, { at: Date.now(), v }); return v;
-}
+// Bookings and repairs are read once per unit, so they are kept 2 minutes
+const staysCache = cached(2 * 60000), ticketsCache = cached(2 * 60000);
+const keyOf = (owner, rows) => `${owner.ownerId}:${rows.map(r => r.id).join(',')}`;
+const staysCached = (owner, rows) => staysCache.get(keyOf(owner, rows), () => stays(rows));
 // 27 Nov 2026: gross rental of one stay = the room rental the guest was charged for the stay, BEFORE OTA commission, fees and SST.
 //  eZee booking: 'All Room Charges (Exclusive of Tax)' (allRoomCharges, with any saved edit winning). Cleaning, deposit and other charges are not in it.
 //  Widebed (offline) booking: short stay = rental (total for the stay); long stay (30+ nights) = monthlyRent, shown per month.
@@ -75,7 +73,7 @@ async function requestBooking(owner, user, row, b) {
   const mine = await myRequests(owner, [row]);
   const clash = (a, d) => arrival < d && departure > a;
   if (mine.some(r => ['pending', 'confirmed'].includes(r.status) && clash(r.arrival, r.departure))) throw new HttpError(400, 'You already have a request for these dates.');
-  if ((await staysCached(`${owner.ownerId}:${row.id}`, [row])).some(s => clash(s.arrival, s.departure))) throw new HttpError(400, 'This unit is already booked on some of these dates.');
+  if ((await stays([row])).some(s => clash(s.arrival, s.departure))) throw new HttpError(400, 'This unit is already booked on some of these dates.');
   const waiting = (await query(pms(), 'ownerBookingRequests', [['ownerId', 'EQUAL', owner.ownerId], ['status', 'EQUAL', 'pending']], 50)).length;
   if (waiting >= 10) throw new HttpError(400, 'You have 10 requests waiting. Please wait for Widebed to answer some of them.');
   const id = 'obr_' + randomUUID().replace(/-/g, '').slice(0, 20), now = new Date();
@@ -130,7 +128,7 @@ export default async function handler(req, res) {
         // Occupied today? From the same bookings as the Check-ins page (Widebed and eZee); a stay counts from check-in day up to, not including, check-out day
         // Dec 2026 (speed): the terms answer comes with it, so the first screen needs one request instead of two
         const today = myDay();
-        const [st, link] = await Promise.all([staysCached(`${owner.ownerId}:${rows.map(r => r.id).join(',')}`, rows).catch(() => null),
+        const [st, link] = await Promise.all([staysCached(owner, rows).catch(() => null),
           getDoc(portal(), `ownerLinks/${user.uid}`).catch(() => undefined)]);
         const busy = new Set((st || []).filter(s => s.arrival <= today && s.departure > today).map(s => s.unit));
         const terms = link === undefined ? null : { version: TERMS_VERSION, accepted: link?.termsVersion === TERMS_VERSION, acceptedAt: link?.termsAcceptedAt || '' };
@@ -138,7 +136,7 @@ export default async function handler(req, res) {
           units: rows.map(r => ({ id: r.id, code: r.code, property: r.property, propertyInfo: pick(r.info, ['address', 'city', 'state']),
             details: pick(r.details, ['type', 'bedrooms', 'bathrooms', 'sizeSqft', 'carParks']), arrangement: r.arrangement, feePct: r.feePct, owner_since: r.from || '', occupied: st ? busy.has(r.code) : null, propertyId: r.propertyId, hasPhoto: !!r.photo })) });
       }
-      case 'stays': return send(res, 200, { today: myDay(), stays: await staysCached(`${owner.ownerId}:${rows.map(r => r.id).join(',')}`, rows) });
+      case 'stays': return send(res, 200, { today: myDay(), stays: await staysCached(owner, rows) });
       case 'bookingRequests': return send(res, 200, { requests: await myRequests(owner, rows) });
       case 'requestBooking': {
         if (!b.unitId) throw new HttpError(400, 'Please choose a unit.');
@@ -167,7 +165,7 @@ export default async function handler(req, res) {
         const files = folder ? (await listFolder(tok, folder)).filter(f => !f.mimeType.startsWith('application/vnd.google-apps')) : [];
         return send(res, 200, { files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType })) });
       }
-      case 'tickets': return send(res, 200, { tickets: await tickets(rows) });
+      case 'tickets': return send(res, 200, { tickets: await ticketsCache.get(keyOf(owner, rows), () => tickets(rows)) });
       case 'ticket': {
         const t = await ticketOf(all, String(b.id || '')), r = all.find(x => x.id === t.unitId);
         return send(res, 200, { ticket: { id: t.id, unit: r.code, unitId: r.id, property: r.property, title: String(t.title || 'Maintenance').slice(0, 120), date: String(t.reportDate || '').slice(0, 10),

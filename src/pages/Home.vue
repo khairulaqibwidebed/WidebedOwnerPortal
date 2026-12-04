@@ -2,10 +2,31 @@
   <!-- Owner home (Dec 2026 redesign): what was paid, four shortcuts and what is happening now. Uses only data the portal already had. -->
   <div class="stack lg">
     <div class="page-head" style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap">
-      <div><p class="soft">{{ hello }},</p><h1 class="hi">{{ name }}</h1><LiveMark v-if="!loading" style="margin-top: 8px" /></div>
+      <div><p class="soft">{{ hello }},</p><h1 class="hi">{{ name }}</h1><LiveMark :style="{ marginTop: '8px', visibility: loading ? 'hidden' : null }" /></div>
       <router-link :to="{ path: '/stays', query: { book: 1 } }" class="btn wide-only"><span v-html="icon('plus', 20)"></span>Book my own unit</router-link>
     </div>
-    <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
+    <Loader :loading="loading" :error="error" @retry="load">
+      <template #shapes>
+        <div class="stack lg">
+          <div class="home-top">
+            <div class="card sk-hero">
+              <p><i class="sk sk-t" style="width: 55%"></i></p>
+              <div class="big"><i class="sk sk-t" style="width: 45%"></i></div>
+              <p style="font-size: 14px"><i class="sk sk-t" style="width: 60%"></i></p>
+              <div class="sk sk-btn"></div>
+            </div>
+            <div class="tiles four">
+              <div v-for="n in 4" :key="n" class="card tile"><span class="bubble sk"></span><div><b><i class="sk sk-t" style="width: 65%"></i></b><span class="soft"><i class="sk sk-t" style="width: 85%"></i></span><span class="soft" v-if="n < 3"><i class="sk sk-t" style="width: 55%"></i></span></div></div>
+            </div>
+          </div>
+          <div class="home-bottom">
+            <div v-for="c in 2" :key="c" class="card" :class="{ 'wide-only': c === 2 }">
+              <div class="card-h"><h2 class="title" style="flex: 1"><i class="sk sk-t" style="width: 40%"></i></h2></div>
+              <div v-for="n in 3" :key="n" class="item"><span class="bubble sm sk"></span><div style="flex: 1"><b style="display: block"><i class="sk sk-t" style="width: 65%"></i></b><span class="soft small"><i class="sk sk-t" style="width: 40%"></i></span></div></div>
+            </div>
+          </div>
+        </div>
+      </template>
       <div class="stack lg">
         <div class="home-top">
           <section class="hero" v-if="paid">
@@ -112,5 +133,5 @@ export default {
 .home-bottom { display: grid; gap: 16px; align-items: start; }
 @media (min-width: 1024px) { .home-bottom { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; } }
 .wide-only { display: none; }
-@media (min-width: 1024px) { .wide-only { display: inline-flex; } section.wide-only { display: block; } .phone-only { display: none; } }
+@media (min-width: 1024px) { .wide-only { display: inline-flex; } section.wide-only, div.wide-only { display: block; } .phone-only { display: none; } }
 </style>

@@ -198,13 +198,25 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 /* Soft pulse (Dec 2026): the shapes breathe by opacity only, which phones draw without repainting */
 .sk { background: #efe8e4; animation: skpulse 1.6s ease-in-out infinite; border-radius: 8px; }
 @keyframes skpulse { 50% { opacity: .5; } }
+/* Page-shaped loading cards: .sk-t is a bar inside a real text line, so the line keeps the real height */
+.sk-t { display: inline-block; height: .7em; vertical-align: middle; }
+.sk-btn { height: 38px; width: 160px; max-width: 100%; border-radius: 999px; }
+.sk-hero { padding: 24px; } .sk-hero .big { font-size: 32px; line-height: 1.15; margin-top: 4px; } .sk-hero > .sk-btn { margin-top: 16px; }
+.bubble.sk { background: #efe8e4; border-radius: 16px; }
+.sk-ph { height: 160px; border-radius: 0; }
+@media (min-width: 1024px) { .sk-hero { padding: 20px 22px; } .sk-hero .big { font-size: 28px; } .sk-ph { height: 150px; } }
 .sk-title { height: 18px; width: 45%; } .sk-sub { height: 12px; width: 65%; margin: 12px 0 16px; }
 .sk-row { display: flex; justify-content: space-between; gap: 20px; padding: 7px 0; } .sk-l { height: 12px; width: 30%; } .sk-r { height: 12px; width: 36%; }
 .loaded.rise { animation: fadein .2s var(--ease) both; }
+/* Loader.vue: the loading shapes fade out (120 ms) before the page comes in */
+.ld-leave-active { transition: opacity .12s var(--ease-in, ease-in); }
+.sk-wait.ld-leave-active { animation: none; }   /* its own fade-in would hold it at full strength */
+.ld-leave-to { opacity: 0; }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- app shell: owner ---------- */
 .boot { max-width: 760px; margin: 0 auto; padding: 24px 20px; }
+.boot-head .hi i { width: 200px; max-width: 60%; }
 .bar { padding: 9px 16px; font-size: 13.5px; text-align: center; position: relative; z-index: 30; }
 .bar.offline { background: var(--warn-bg); color: var(--warn); } .bar.update { background: var(--tint); color: var(--accent-ink); }
 .bar-enter-active, .bar-leave-active { transition: opacity .2s; } .bar-enter-from, .bar-leave-to { opacity: 0; }
@@ -518,9 +530,9 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .splash-leave-to { transform: translateY(-100%); }
 @media (prefers-reduced-motion: reduce) { .splash-leave-to { transform: none; opacity: 0; } }
 
-/* ---------- cards rise in when a page really waited for the server (Dec 2026: first 3 only, 40 ms apart; Loader.vue `rise`).
+/* ---------- cards fade in when a page really waited for the server (first 3 only, 40 ms apart; Loader.vue `rise`). No sliding, so nothing jumps.
    A page opened from the saved copy just appears; the page change itself is the crossfade. ---------- */
-.loaded.rise > .stack > :nth-child(-n+3), .loaded.rise > .stay-grid > * { animation: rise .32s var(--ease) both; }
+.loaded.rise > .stack > :nth-child(-n+3), .loaded.rise > .stay-grid > * { animation: fadein .32s var(--ease) both; }
 .loaded.rise > .stack > :nth-child(2), .loaded.rise > .stay-grid > :nth-child(2) { animation-delay: .04s; }
 .loaded.rise > .stack > :nth-child(3) { animation-delay: .08s; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -639,7 +651,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .pill:active, .chips button:active, .seg button:active { transform: scale(.95); }
 .pill.on, .chips button.on { animation: pillOn .3s var(--ease); }
 @keyframes pillOn { 0% { transform: scale(.94); } 60% { transform: scale(1.03); } 100% { transform: none; } }
-.grid-cards > * { animation: rise .32s var(--ease) both; }
+.grid-cards > * { animation: fadein .32s var(--ease) both; }
 .grid-cards > :nth-child(2) { animation-delay: .04s; } .grid-cards > :nth-child(n+3) { animation-delay: .08s; }
 /* Opened from the saved copy: the cards are simply there (duration 0, so changing a filter a second later still animates) */
 .loaded.calm .grid-cards > * { animation-duration: 0s; animation-delay: 0s; }
@@ -656,7 +668,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 @media (prefers-reduced-motion: reduce) { .seg.slide::before { transition: none; } }
 
 /* ---------- Dec 2026: smoother and quicker ---------- */
-/* View Transitions (router.js): the page crossfades in 180 ms; the side menu, header photo, top bar and tab bar hold still; the tab
+/* View Transitions (router.js): the page crossfades in 180 ms; the side menu, top bar and tab bar hold still; the tab
    highlight and a unit's photo travel to their new place. */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .16s; animation-timing-function: ease-out; }
 ::view-transition-group(*) { animation-duration: .28s; animation-timing-function: cubic-bezier(.22, 1, .36, 1); }
@@ -665,7 +677,7 @@ html[data-nav=pop] ::view-transition-group(*) { animation-duration: .25s; }
 .topbar { view-transition-name: wb-topbar; }
 .tabbar { view-transition-name: wb-tabbar; }
 .tab-ink { view-transition-name: wb-tab-ink; }
-.deco { view-transition-name: wb-deco; }
+/* .deco (header photo) has no name of its own: a named layer is drawn above the rest of the page during a change, so the photo covered the cards */
 html.has-vt .tab-ink { transition: none; }
 
 /* Loading shapes fade in only if loading takes longer than 150 ms (Loader.vue) */
@@ -710,3 +722,10 @@ img.img-ld { opacity: 0; }
 .thumb img, .vw-body img { transition: opacity .35s var(--ease); }
 .vw-body.img-wait::after { content: ''; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid #ffffff55; border-top-color: #fff; animation: spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .photo.waiting::before, .thumb.img-wait::before { animation: none; opacity: .2; } }
+
+/* Background first (Dec 2026, App.vue photoDone): the header photo fades in, then the page's cards come in front of it */
+.deco img { opacity: 0; transition: opacity .4s var(--ease); }
+.deco img.in { opacity: 1; }
+.shell .page { transition: opacity .45s var(--ease), transform .45s var(--ease); }
+.shell.bg-wait .page { opacity: 0; transform: translateY(8px); transition: none; }
+@media (prefers-reduced-motion: reduce) { .deco img, .shell .page { transition: none; } .shell.bg-wait .page { transform: none; } }

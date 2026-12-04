@@ -1,9 +1,12 @@
 <template>
   <div class="stack lg">
     <!-- Tenant portal, Cleaning (api/tenant.js -> api/_cleaning.js). Dec 2026: asked one question per screen. Rules, prices and payment logic unchanged. -->
-    <div class="page-head" v-if="!mode || !info || !info.enabled"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
+    <!-- The title comes in with the page (inside the Loader): a new request opens on its own step title instead, so a title shown
+         while loading would vanish the moment the answer arrives. Shown here only with an error. -->
+    <div class="page-head" v-if="error"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
     <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
       <div v-if="info" class="stack">
+        <div class="page-head" v-if="!mode || !info.enabled"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
         <div v-if="msg" class="ok pop" role="status">✓ {{ msg }}</div>
 
         <!-- The current (or last) request -->

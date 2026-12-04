@@ -3,14 +3,14 @@ import { auth } from '@/firebase.js';
 import { bump } from '@/lib/live.js';
 
 // Lists the owner reads often are kept in this browser (per signed-in owner) so pages open straight away:
-// - younger than 1 minute: used as they are;
+// - younger than 2 minutes: used as they are;
 // - up to 30 minutes old: shown straight away, and fetched again quietly in the background for next time;
 // - older: fetched before showing (the page shows its loading shapes).
 // The same request is never sent twice at once. Asking for or cancelling a booking and accepting the terms clear the kept lists;
 // signing out clears them too (clearCalls).
 const KEEP = new Set(['overview', 'stays', 'payments', 'tickets', 'bookingRequests']);
 const CHANGES = new Set(['requestBooking', 'cancelBookingRequest', 'acceptTerms']);
-const FRESH = 60 * 1000, STALE = 30 * 60 * 1000, PREFIX = 'wb-call:';
+const FRESH = 2 * 60 * 1000, STALE = 30 * 60 * 1000, PREFIX = 'wb-call:';
 const mem = new Map(), flying = new Map(), used = new Map();   // used: key -> { at, action, body } of lists a page asked for
 function kept(k) {
   let hit = mem.get(k);

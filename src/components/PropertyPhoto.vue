@@ -3,13 +3,14 @@
   <!-- The same view-transition-name on the list card and on the unit page makes the photo grow from one into the other (router.js) -->
   <!-- Colour first (Dec 2026): the frame shows the photo's main colour (kept from the last time it loaded), then the photo fades in. -->
   <div class="photo" :class="{ lg: large, tinted: !!tone, waiting: loadingPhoto || (url && !broken && !shown) }" :style="[vtName, tone ? { backgroundColor: tone } : null]">
-    <img v-if="url && !broken" :src="url" :alt="alt" loading="lazy" :class="{ in: shown, now: quick }" @load="loaded" @error="broken = true" />
+    <img v-if="url && !broken" :src="url" :alt="alt" :loading="quick ? 'eager' : 'lazy'" :class="{ in: shown, now: quick }" @load="loaded" @error="broken = true" />
     <div v-else-if="!loadingPhoto || !tone" class="none" aria-hidden="true"><span v-html="icon('image', 30)" style="color: var(--brand)"></span>{{ loadingPhoto ? '' : 'Photo coming soon' }}<span v-if="!loadingPhoto">Widebed will add a photo of this building</span></div>
     <slot />
   </div>
 </template>
 <script>
 import { fileUrl } from '@/lib/api.js';
+import { readyPhoto } from '@/lib/photos.js';
 import { icon } from '@/lib/icons.js';
 import { reactive } from 'vue';
 const vtFocus = reactive({ id: '' });
@@ -37,6 +38,9 @@ export default {
       this.url = ''; this.broken = false; this.shown = false; this.quick = false;
       this.tone = this.unit?.hasPhoto ? keptTone(this.unit.propertyId) : '';
       if (!this.unit?.hasPhoto || !this.unit.propertyId) return;
+      // Already fetched ahead of the page (lib/photos.js): there from the first frame, no fade
+      const had = readyPhoto(this.unit.propertyId);
+      if (had) { this.url = had; this.shown = true; this.quick = true; this.asked = Date.now(); return; }
       this.loadingPhoto = true;
       try { this.url = await fileUrl('property', this.unit.propertyId, 'photo'); this.asked = Date.now(); } catch { this.broken = true; } finally { this.loadingPhoto = false; }
     },

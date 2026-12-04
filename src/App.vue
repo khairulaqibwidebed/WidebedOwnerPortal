@@ -1,5 +1,15 @@
 <template>
-  <div v-if="!ready" class="boot" aria-busy="true"><div class="card sk-card"><div class="sk sk-title"></div><div class="sk sk-sub"></div><div class="sk-row"><div class="sk sk-l"></div><div class="sk sk-r"></div></div></div></div>
+  <!-- First open: pages with the menu and photo get a loading screen in the same layout; sign-in pages keep the small card -->
+  <div v-if="!ready && bootShell" class="shell" :class="{ 'bg-wait': !cardsIn }" aria-busy="true">
+    <aside class="sidenav"></aside>
+    <div class="main">
+      <div class="deco" aria-hidden="true"><img src="/img/header.webp" alt="" :class="{ in: photoIn }" @load="photoDone" @error="photoDone" /></div>
+      <header class="topbar"></header>
+      <main class="page"><div class="stack lg"><div class="boot-head"><h1 class="hi"><i class="sk sk-t"></i></h1></div><div class="card sk-card"><div class="sk sk-title"></div><div class="sk sk-sub"></div><div class="sk-row"><div class="sk sk-l"></div><div class="sk sk-r"></div></div></div></div></main>
+    </div>
+    <nav class="tabbar"></nav>
+  </div>
+  <div v-else-if="!ready" class="boot" aria-busy="true"><div class="card sk-card"><div class="sk sk-title"></div><div class="sk sk-sub"></div><div class="sk-row"><div class="sk sk-l"></div><div class="sk sk-r"></div></div></div></div>
   <template v-else>
     <Transition name="bar"><div v-if="!online" class="bar offline">You're offline. Pages you already opened may be out of date.</div></Transition>
     <Transition name="bar"><div v-if="update" class="bar update">A new version is ready. <button class="link-btn" @click="reload">Reload</button></div></Transition>
@@ -13,7 +23,7 @@
     </template>
 
     <!-- Owner and tenant pages share one layout: bottom tabs on phones, an icon rail on half-screen windows, a side menu on desktops -->
-    <div v-if="inApp || inTenant" class="shell" :class="inTenant ? 'tenant' : 'owner'">
+    <div v-if="inApp || inTenant" class="shell" :class="[inTenant ? 'tenant' : 'owner', { 'bg-wait': !cardsIn }]">
       <aside class="sidenav">
         <router-link :to="homePath" class="brand" aria-label="Widebed home"><img class="mark" src="/logo-mark.png" alt="" /><img class="word" src="/logo-wordmark.png" alt="Widebed · Happy home away from home" /></router-link>
         <nav aria-label="Main">
@@ -22,7 +32,7 @@
         <router-link :to="acctPath" class="me" :class="{ on: $route.path === acctPath }" title="My account"><span class="avatar" v-html="letter"></span><div><b>{{ whoName }}</b><span>{{ inTenant ? 'Tenant' : 'Owner' }}</span></div><span class="go" v-html="icon('chev', 16)"></span></router-link>
       </aside>
       <div class="main">
-        <div class="deco" aria-hidden="true"><img src="/img/header.webp" alt="" fetchpriority="high" decoding="async" /></div>
+        <div class="deco" aria-hidden="true"><img src="/img/header.webp" alt="" fetchpriority="high" decoding="async" :class="{ in: photoIn }" @load="photoDone" @error="photoDone" /></div>
         <div class="blob a" aria-hidden="true"></div><div class="blob b" aria-hidden="true"></div>
         <!-- Phones: a header that stays on top (logo or Back, the page name, Updates, My account). Bigger screens: those buttons at the top right. -->
         <header class="topbar">
@@ -72,7 +82,7 @@ function prefetch(tenant) {
 export default {
   components: { WelcomeSplash },
   data() {
-    return { welcome: '', vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, updates, navLine,
+    return { welcome: '', photoIn: false, cardsIn: false, vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, updates, navLine,
       tenantTabs: [
         { to: '/t/stay', label: 'My stay', icon: 'home' },
         { to: '/t/cleaning', label: 'Cleaning', icon: 'broom' },
@@ -87,6 +97,8 @@ export default {
       ] };
   },
   computed: {
+    // The address is read directly: the router has not settled yet while the sign-in is being checked
+    bootShell() { return !/^\/(login|register|verify|terms|accept-terms|t\/login)\b/.test(window.location.pathname); },
     ready() { return session.ready; },
     inApp() { return !!session.user && session.verified && !this.$route.meta.gate && !this.$route.meta.tenant && !this.$route.meta.public && !this.$route.meta.bare; },
     inTenant() { return !!this.$route.meta.tenant; },
@@ -124,14 +136,22 @@ export default {
     } }
   },
   mounted() {
+    // A very slow background photo never holds the page back for more than 3 seconds
+    this.photoLimit = setTimeout(() => this.photoDone(), 3000);
     window.addEventListener('online', () => (this.online = true));
     window.addEventListener('offline', () => (this.online = false));
     window.addEventListener('wb-update', e => (this.update = e.detail));
     this.unwatchBand = watchBand(document.getElementById('app') || document.body);
   },
-  unmounted() { this.unwatchBand?.(); },
+  unmounted() { this.unwatchBand?.(); clearTimeout(this.photoLimit); clearTimeout(this.cardsTimer); },
   methods: {
     icon, initials,
+    // Background first: the header photo fades in, then (350 ms later) the cards come in front of it. Once per page load.
+    photoDone() {
+      if (this.photoIn) return;
+      this.photoIn = true; clearTimeout(this.photoLimit);
+      this.cardsTimer = setTimeout(() => (this.cardsIn = true), 350);
+    },
     // Back from a unit or a repair: the previous page if there is one, else the list it belongs to
     goBack() { if (window.history.state?.back) this.$router.back(); else this.$router.push('/' + this.$route.path.split('/')[1]); },
     reload() { this.update?.postMessage('skipWaiting'); }

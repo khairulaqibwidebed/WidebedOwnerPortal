@@ -40,6 +40,23 @@ export async function googleToken(key, scope = 'https://www.googleapis.com/auth/
   return j.access_token;
 }
 
+// ---------- read cache (Dec 2026): fewer database reads ----------
+// Answers are kept in this server's memory for `ttl` ms. Requests arriving together share one read, and a failed read is not kept.
+export function cached(ttl) {
+  const m = new Map();
+  return {
+    get(key, read) {
+      const hit = m.get(key);
+      if (hit && Date.now() - hit.at < ttl) return hit.p;
+      const p = read(), entry = { at: Date.now(), p };
+      m.set(key, entry);
+      p.catch(() => { if (m.get(key) === entry) m.delete(key); });
+      return p;
+    },
+    clear() { m.clear(); }
+  };
+}
+
 // ---------- Firestore REST ----------
 const val = v => {
   if (v == null) return null;
@@ -234,11 +251,12 @@ export async function matchEmail(email) {
   return null;
 }
 // The owner of a verified portal login. The link is kept in the portal's own Firestore; the email is checked again every time.
-const ctxCache = new Map();
+const ctxCache = cached(2 * 60000);
 export async function ownerOf(user) {
   if (!user.verified) throw new HttpError(403, 'Please verify your email first. Check your inbox for the Widebed link.');
-  const hit = ctxCache.get(user.uid);
-  if (hit && Date.now() - hit.at < 60000 && hit.email === user.email) return hit.value;
+  return ctxCache.get(`${user.uid}|${user.email}`, () => findOwner(user));
+}
+async function findOwner(user) {
   const link = await getDoc(portal(), `ownerLinks/${user.uid}`);
   let found = null;
   if (link?.ownerId && lower(link.email) === user.email) {
@@ -260,9 +278,7 @@ export async function ownerOf(user) {
       throw new HttpError(403, 'This email is not registered as an owner with Widebed. Please contact us.');
     }
   }
-  const value = { ownerId: found.ownerId, name: found.name || '' };
-  ctxCache.set(user.uid, { at: Date.now(), email: user.email, value });
-  return value;
+  return { ownerId: found.ownerId, name: found.name || '' };
 }
 
 // ---------- Google Drive (read only, same access the PMS uses) ----------

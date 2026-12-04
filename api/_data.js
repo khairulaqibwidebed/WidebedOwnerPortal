@@ -1,5 +1,5 @@
 // Reading one owner's data from the PMS (read only, server side). Used by api/portal.js and api/file.js.
-import { HttpError, pms, query, batchGet, listSub, getDoc } from './_lib.js';
+import { HttpError, pms, query, batchGet, listSub, getDoc, cached } from './_lib.js';
 
 const STATEMENT_FIELDS = ['unitId', 'unitCode', 'month', 'status', 'paymentStatus', 'paidDate', 'paidAmount', 'paidRef', 'arrangementLabel', 'fixed', 'rates', 'totals'];
 export const day = v => { const s = String(v || '').slice(0, 10); return s.length === 7 ? s + '-01' : s; };
@@ -25,10 +25,9 @@ export function fileLines(rec) {
 }
 
 // The owner's units with property, the date they became the owner, and their statements (kept 5 minutes per owner)
-const cache = new Map();
-export async function load(owner) {
-  const hit = cache.get(owner.ownerId);
-  if (hit && Date.now() - hit.at < 30000) return hit.v;
+const cache = cached(5 * 60000);
+export const load = owner => cache.get(owner.ownerId, () => readOwner(owner));
+async function readOwner(owner) {
   const k = pms();
   const units = (await query(k, 'units', [['ownerId', 'EQUAL', owner.ownerId]])).filter(u => u.active !== false && u.unitCode);
   // Buildings are read at the same time as each unit's ownership and statements (Dec 2026, speed), not before them
@@ -47,9 +46,7 @@ export async function load(owner) {
     return { id: u.id, code: u.unitCode, propertyId: u.propertyId || '', property: p.name || '', info: p.info || {}, details: u.info || {}, from, statements: done, photo: typeof p.photoFileId === 'string' ? p.photoFileId : '',
       arrangement: done.find(x => x.arrangementLabel)?.arrangementLabel || '', feePct: done.find(x => x.rates?.serviceFeePct != null)?.rates.serviceFeePct ?? null, fixed: !!done[0]?.fixed };
   }));
-  const v = { rows };
-  cache.set(owner.ownerId, { at: Date.now(), v });
-  return v;
+  return { rows };
 }
 
 // A ticket of one of this owner's units that is not hidden, with its Drive folder (never sent to the browser)

@@ -1,8 +1,21 @@
 <template>
   <!-- Payments: grouped by month, a Statement and a Pay slip button for each unit. On a unit page it shows that unit only. Logic unchanged. -->
   <div class="stack lg">
-    <div v-if="!unitId" class="page-head"><h1 class="hi">Payments</h1><p class="soft">Money Widebed has paid to you. A month shows here once it is paid.</p><LiveMark v-if="!loading" style="margin-top: 8px" /></div>
+    <div v-if="!unitId" class="page-head"><h1 class="hi">Payments</h1><p class="soft">Money Widebed has paid to you. A month shows here once it is paid.</p><LiveMark :style="{ marginTop: '8px', visibility: loading ? 'hidden' : null }" /></div>
     <Loader :loading="loading" :error="error" @retry="load">
+      <template v-if="!unitId" #shapes>
+        <div class="stack lg">
+          <div class="card sk-hero" style="padding: 22px 24px">
+            <p><i class="sk sk-t" style="width: 50%"></i></p>
+            <div class="big"><i class="sk sk-t" style="width: 40%"></i></div>
+            <p style="font-size: 14px"><i class="sk sk-t" style="width: 60%"></i></p>
+          </div>
+          <div v-for="n in 2" :key="n" class="card" style="overflow: hidden">
+            <div style="padding: 16px 18px; display: flex; align-items: center; gap: 12px; background: var(--tint-2)"><span class="bubble sm sk"></span><div style="flex: 1"><b style="display: block; font-size: 16.5px"><i class="sk sk-t" style="width: 35%"></i></b><div class="soft small"><i class="sk sk-t" style="width: 55%"></i></div></div></div>
+            <div class="pay-row"><div><b style="display: block"><i class="sk sk-t" style="width: 30%"></i></b><div class="soft small"><i class="sk sk-t" style="width: 50%"></i></div></div><div class="soft small"><i class="sk sk-t" style="width: 45%"></i></div><div class="btn-row"><div class="sk sk-btn"></div><div class="sk sk-btn"></div></div></div>
+          </div>
+        </div>
+      </template>
       <div class="stack lg">
         <section v-if="!unitId && payments.length" class="hero" style="padding: 22px 24px">
           <p style="font-weight: 600">Paid to you in {{ year }} so far</p>
