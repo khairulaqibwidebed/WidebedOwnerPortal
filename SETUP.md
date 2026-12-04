@@ -1,11 +1,25 @@
-# Widebed Owner Portal: setup (26 Nov 2026)
+# PMS-Assist (Widebed Owner and Tenant Portal): setup (26 Nov 2026, updated 4 Dec 2026 for the redesign)
 
-A separate website for property owners. Own Firebase project, own GitHub repo, own Vercel project.
+A separate website for property owners and tenants. Own Firebase project, own GitHub repo, own Vercel project.
 It reads the PMS only through its server functions (`api/`), with a service account key kept in Vercel.
+What the December 2026 redesign changed, round by round: `REDESIGN-NOTES.md`.
+
+## Pages
+Owners sign in at **`/login`**, tenants at **`/t/login`** (separate pages). Old tenant links `/login?tab=tenant&b=DM-015`
+still work: they forward to `/t/login` with the booking no. filled in.
+
+Both use one layout: bottom tabs on phones (up to 640px), a slim icon bar on half-screen and tablet windows (641-1023px),
+and a side menu on desktops (1024px and up, content no wider than 1180px). A welcome animation plays once per visit after signing in.
 
 ## What the owner can do
-- Register (only if their email is an owner or co-owner email in the PMS), verify the email, sign in, forgot password.
-- Property and Units (read only), Check-ins and check-outs (dates, nights and gross rental, no guest names), Payments (only PAID months: Owner Statement PDF, pay slip), Maintenance (status only, photos and videos), Profile (name, email, change password).
+- Register (only if their email is an owner or co-owner email in the PMS), verify the email, agree to the Terms, sign in, forgot password.
+- **Home** (`/home`): what was last paid, 4 shortcuts (My units, Bookings, Payments, Repairs) and "Happening now" (guests staying, the next arrival, repairs, stay requests).
+- **Updates** (`/updates`, the bell): built from the payments, repairs and stay requests already loaded.
+- **My units** (`/units`, read only): each unit with its building photo (or "Photo coming soon"). A unit page shows its facts, building, address, arrangement, service fee and owner-since date, plus its Bookings, Payments and Repairs.
+- **Bookings** (`/stays`): Coming up / Past, dates, nights and the rent for each stay (no guest names), filter by unit. **Book my own unit** asks Widebed to book the owner's own unit (staff confirm or decline in the PMS).
+- **Payments** (`/payments`): only PAID months, with the Owner Statement PDF and pay slip.
+- **Repairs** (`/maintenance`): status only (New, Being fixed, Completed), with photos and videos.
+- **My account** (`/profile`): name, email, change password, sign out.
 - Installable on a phone (PWA).
 
 ## How it stays safe
@@ -44,12 +58,16 @@ console.firebase.google.com > Add project (for example `widebed-owner-portal`, f
 - Owners need their email saved on Portfolio > Owners (contact details). A co-owner's email is saved the same way and gets their own login to the same data.
 - Older owners with no saved email: a Director runs Owners > "Set up contact details" first.
 - Maintenance tickets: tick "Hide from owner" on a ticket to keep it out of the portal (see HANDOFF note; needs PMS rules draft).
+- Building photos (optional, still to do): put the photo in Google Drive (the Drive the portal can read) and save its file ID on the
+  property as `properties/{propertyId}.photoFileId` (text). The portal never sends the file ID to the browser; it streams the photo
+  through `/api/file?k=property` only to owners with a unit in that building. Buildings without it show "Photo coming soon".
 
 ## Local test (optional)
 ```
 npm install
 npm run dev
 ```
+Then open `/login` (owners) or `/t/login` (tenants).
 Put the `VITE_FIREBASE_*` values in `.env.local` (never committed). The `api/` functions only run on Vercel (or `vercel dev`).
 
 ## Tests
@@ -61,18 +79,26 @@ npm test
 
 ## Limits to know
 - Reads from the PMS count against the PMS Firestore free limit (50,000 reads a day). Each owner data is kept 30 seconds on the server, so a page open costs a few dozen reads at most.
+  The browser also keeps the owner's lists (overview, bookings, payments, repairs, booking requests) for 60 seconds per tab
+  (`src/lib/api.js`) and loads them in the background right after sign-in; asking for or cancelling a booking, accepting the terms and signing out clear them.
+- Pages can be slow because the API runs in Washington (USA) by default while the database is in Asia. Not done yet, needs your OK:
+  `"regions": ["sin1"]` in `vercel.json` (check the Firestore location first). See `REDESIGN-NOTES.md`, "Why pages load slowly".
 - Stays show the last 14 months and the next 3 months.
 - Fixed rent units: their payment row shows, but there is no statement PDF (Finance's fixed rent summary is per property).
 - Videos are streamed through the server. Very large videos depend on Vercel's streaming limits and need a real test.
 - Units an owner sold earlier are not listed (only units they own now).
 
 ## Tenant portal (Stage 1, 2 Dec 2026)
-The site is now called PMS-Assist. The login page has two tabs: Owner (email and password, unchanged) and Tenant
-(booking no. and password). Tenants have no Firebase account. Everything is in `api/tenant.js`; tenant pages are under `/t/...`.
+The site is now called PMS-Assist. Tenants sign in on their own page, `/t/login` (booking no. and password); owners keep
+`/login`. Tenants have no Firebase account. Everything is in `api/tenant.js`; tenant pages are under `/t/...`.
 
-### What a tenant sees (Stage 1)
-- My stay (`/t/stay`): unit, property and address, check-in and check-out, nights, deposit, and the main door passcode
-  (only from check-in day to check-out day). Cleaning, Bills and Report a problem come in later stages.
+### What a tenant sees
+- **My stay** (`/t/stay`): check-in and check-out, nights, and the main door passcode (only from check-in day to check-out day).
+- **Cleaning** (`/t/cleaning`, Stage 2 below): one question per screen (day, time, type, check and send).
+- **Help** (`/t/help`): questions and answers only (no phone numbers).
+- **My account** (`/t/account`, the round letter at the top right): booking no., status, dates, length of stay, unit, address,
+  deposits, the date sign-in ends, Help and Sign out. Only the tenant's first name is sent, so no email or phone is shown.
+- Bills and Report a problem come in later stages.
 - Sign-in opens 1 day before check-in and closes N days after check-out (Booking settings > Tenant portal in the PMS, 30 to start).
   A cancelled booking, a reset password or the end of that window signs them out on the next page open.
 - 5 wrong tries for one booking no. (or 20 from one internet address) in 15 minutes locks sign-in for 15 minutes.
@@ -107,7 +133,7 @@ X-Automation-Key: <TENANT_AUTOMATION_KEY>
 ```
 Answers:
 - `200 { bookingNo, password, link, loginFrom, loginUntil }`: put the link, booking no. and password in the email.
-  `link` opens the Tenant tab with the booking no. filled in. Dates are YYYY-MM-DD (Malaysia).
+  `link` (`/login?tab=tenant&b=...`) opens the tenant sign-in page (`/t/login`) with the booking no. filled in. Dates are YYYY-MM-DD (Malaysia).
 - `409 { code: "already_issued" }`: a password was already made (by an earlier run or by staff). Send the email without a
   password, or skip it; staff send a new one with Reset password if needed. Calling again never changes the password.
 - `404 { code: "not_found" }`: no live booking with that no. (cancelled, or not in Portfolio > Bookings).

@@ -13,7 +13,7 @@
             <button type="button" class="pill" role="tab" :aria-selected="tab === 'past'" :class="{ on: tab === 'past' }" @click="tab = 'past'">Past · {{ past.length }}</button>
           </div>
           <span v-if="!unitId && codes.length > 1" class="tb-sep" aria-hidden="true"></span>
-          <UnitFilterBar v-if="!unitId" :units="codes" v-model="pick" />
+          <UnitFilterBar v-if="!unitId" :units="unitList" :noun="['stay', 'stays']" v-model="pick" />
           <button type="button" class="btn sm tb-book" @click="asking = true"><span v-html="icon('plus', 18)"></span>Book my own unit</button>
         </div>
         <SwipeTabs :model-value="tab" :ids="['up', 'past']" :disabled="!!unitId" @update:model-value="tab = $event">
@@ -67,6 +67,8 @@ export default {
     // Nights already taken (stays, and requests that are waiting or confirmed) for the calendar
     busy() { return this.stays.filter(s => !s.req || ['pending', 'confirmed'].includes(s.status)).map(s => ({ unit: s.unit, arrival: s.arrival, departure: s.departure })); },
     codes() { const q = this.tab === 'up' ? s => s.departure >= this.today : s => s.departure < this.today; return [...new Set(this.stays.filter(q).map(s => s.unit))].sort(); },
+    // For the unit filter: building and how many stays each unit has on this tab (Coming up / Past)
+    unitList() { const q = this.tab === 'up' ? s => s.departure >= this.today : s => s.departure < this.today, m = new Map(); for (const s of this.stays.filter(q)) { const u = m.get(s.unit) || m.set(s.unit, { code: s.unit, property: s.property || '', count: 0 }).get(s.unit); u.count++; } return [...m.values()]; },
     shown() { return this.pick && this.codes.includes(this.pick) ? this.stays.filter(s => s.unit === this.pick) : this.stays; },
     upcoming() { return this.shown.filter(s => s.departure >= this.today).sort((a, b) => a.arrival.localeCompare(b.arrival)); },
     past() { return this.shown.filter(s => s.departure < this.today); }

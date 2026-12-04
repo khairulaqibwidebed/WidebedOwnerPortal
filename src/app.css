@@ -94,6 +94,49 @@ a.item { transition: background .15s; } a.item:hover { background: #fffaf8; }
 .pill.sm, .chips button { padding: 7px 14px; font-size: 13.5px; }
 .chips button.on { background: var(--tint); color: var(--accent-ink); box-shadow: 0 0 0 1.5px var(--tint-line); }
 .ufb { margin: 0; }
+/* Unit filter: "All units" fixed, the unit pills scroll beside it; a soft fade on a side that has more pills (UnitFilterBar.vue) */
+.ufb-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ufb-all { flex: none; overflow: visible; }
+.ufb-units { flex: 1 1 auto; min-width: 0; --fl: 0px; --fr: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%); }
+.ufb-units.fade-l { --fl: 28px; }
+.ufb-units.fade-r { --fr: 44px; }
+/* More than 5 units: a search bar with the filter button inside it, on the right (UnitFilterBar.vue) */
+.ufs { position: relative; z-index: 6; flex: 1 1 260px; min-width: 0; max-width: 100%; }
+@media (min-width: 641px) { .ufs, .toolbar .ufb.ufs { max-width: 420px; } }
+.ufs-bar { display: flex; align-items: center; gap: 2px; height: 42px; padding: 0 4px 0 14px; background: #fff; border-radius: 999px; box-shadow: 0 0 0 1.5px #eee3dd; transition: box-shadow .15s; }
+.ufs-bar:focus-within { box-shadow: 0 0 0 2px var(--brand); }
+.ufs-bar.picked { background: var(--tint); box-shadow: 0 0 0 1.5px var(--tint-line); }
+.ufs-bar.picked input.ufs-in:not([type=checkbox]):not([type=radio]) { color: var(--accent-ink); font-weight: 700; }
+.ufs-ic { color: var(--mute); display: inline-flex; flex: none; margin-right: 6px; }
+.ufs-bar input.ufs-in:not([type=checkbox]):not([type=radio]) { flex: 1; min-width: 0; width: auto; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font: 600 14.5px var(--font); color: var(--ink); outline: none; }
+input.ufs-in::placeholder { color: var(--mute); font-weight: 500; }
+input.ufs-in::-webkit-search-cancel-button { display: none; }
+.ufs-bar :focus-visible { outline: none; }
+.ufs-btn { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: var(--mute); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background .15s, color .15s; }
+.ufs-btn:hover, .ufs-btn:focus-visible { background: #f4ede9; color: var(--ink); }
+.ufs-filter { color: var(--ink); }
+.ufs-filter.on { background: var(--ink); color: #fff; }
+.ufs-pop { position: absolute; left: 0; right: 0; top: calc(100% + 8px); min-width: 260px; max-height: min(380px, 60vh); overflow: auto; overscroll-behavior: contain; background: #fff; border-radius: 18px; box-shadow: 0 12px 32px #1f232829, 0 0 0 1px var(--line); padding: 6px; animation: rise .18s var(--ease) both; }
+.ufs-group { position: sticky; top: -6px; z-index: 1; background: #fff; padding: 10px 12px 6px; font-size: 12.5px; font-weight: 700; color: var(--mute); text-transform: none; letter-spacing: .01em; }
+.ufs-group span { font-weight: 500; }
+.ufs-opt { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 10px 12px; border-radius: 12px; cursor: pointer; font: 600 14.5px var(--font); color: var(--ink); }
+.ufs-opt:hover, .ufs-opt.act { background: #f7f1ee; }
+.ufs-opt.on { color: var(--accent-ink); }
+.ufs-code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ufs-n { font-size: 13px; font-weight: 500; color: var(--mute); white-space: nowrap; }
+.ufs-tick { width: 18px; display: inline-flex; color: var(--accent); flex: none; }
+.ufs-none { padding: 16px 12px; color: var(--mute); font-size: 14px; }
+/* Phones: the full list opens as its own page on top of everything */
+.ufs-page { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); animation: rise .2s var(--ease) both; }
+.ufs-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px 8px; font-size: 17px; }
+.ufs-back { width: 40px; height: 40px; border: 0; border-radius: 13px; background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ufs-page-bar { margin: 4px 16px 8px; height: 48px; }
+.ufs-page .ufs-list { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 10px 16px; }
+.ufs-page .ufs-group { top: 0; background: var(--bg); }
+.ufs-page .ufs-opt { padding: 14px 12px; font-size: 15.5px; }
+html.ufs-lock, html.ufs-lock body { overflow: hidden; }
 .pick select { appearance: none; -webkit-appearance: none; width: auto; font: 700 14px var(--font); color: var(--accent-ink); background: var(--tint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23C2452B' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center; border: 0; border-radius: 999px; padding: 9px 38px 9px 16px; min-height: 0; cursor: pointer; }
 /* segmented switch (tabs inside a page) */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; background: #f1e9e4; border-radius: 16px; padding: 4px; }
@@ -556,7 +599,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .group-chip { justify-self: start; display: inline-block; font-size: 13px; font-weight: 700; color: var(--mute); background: #fffffff0; border-radius: 999px; padding: 6px 12px; box-shadow: 0 3px 12px #0000001a; }
 
 /* ---------- round 4: one row for filters and the Book button; every button in it the same small size ---------- */
-.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: relative; z-index: 6; }   /* above the cards, so the unit dropdown opens over them */
 .toolbar.glass { padding: 10px 12px; }
 .toolbar .pills, .toolbar .chips { flex-wrap: nowrap; }
 .toolbar .ufb { min-width: 0; max-width: 100%; }

@@ -75,12 +75,14 @@ export default {
       ];
     },
     now() {
+      // Repairs being worked on and a waiting stay request come first, so a full list of guests never pushes them out (5 rows at most)
       const out = [];
+      const fixing = [...this.open].sort((a, b) => (b.status === 'In progress') - (a.status === 'In progress'));
+      for (const t of fixing.slice(0, 2)) out.push({ icon: 'wrench', tone: 'amber', title: t.status === 'In progress' ? `We are fixing: ${t.title}` : `Repair reported: ${t.title}`, sub: t.date ? `${t.unit} · reported ${dayShort(t.date, true)}` : t.unit, to: `/maintenance/${t.id}` });
+      for (const r of this.requests.filter(x => x.status === 'pending').slice(0, 1)) out.push({ icon: 'clock', tone: 'amber', title: 'Your stay request is being checked', sub: `${r.unit} · ${dayShort(r.arrival)} to ${dayShort(r.departure)}`, to: '/stays' });
       for (const s of this.staying) out.push({ icon: 'bed', tone: 'green', title: `A guest is staying in ${s.unit}`, sub: `Leaves on ${dayShort(s.departure, true)}`, to: '/stays' });
       const next = this.upcoming[0];
       if (next) out.push({ icon: 'cal', tone: '', title: `Next guest arrives ${dayShort(next.arrival, true)}`, sub: `${next.unit} · ${next.nights} ${next.nights === 1 ? 'night' : 'nights'}`, to: '/stays' });
-      for (const t of this.open.slice(0, 2)) out.push({ icon: 'wrench', tone: 'amber', title: t.status === 'In progress' ? `We are fixing: ${t.title}` : `Repair reported: ${t.title}`, sub: t.unit, to: `/maintenance/${t.id}` });
-      for (const r of this.requests.filter(x => x.status === 'pending').slice(0, 1)) out.push({ icon: 'clock', tone: 'amber', title: 'Your stay request is being checked', sub: `${r.unit} · ${dayShort(r.arrival)} to ${dayShort(r.departure)}`, to: '/stays' });
       return out.slice(0, 5);
     }
   },

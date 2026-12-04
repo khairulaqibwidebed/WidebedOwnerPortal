@@ -10,7 +10,7 @@
           <p style="font-size: 14px">{{ yearCount }} {{ yearCount === 1 ? 'payment' : 'payments' }}{{ lastPaid ? ` · last one on ${dmy(lastPaid)}` : '' }}</p>
         </section>
         <div v-if="!payments.length" class="card empty"><span class="bubble" v-html="icon('pay')"></span><b>No payments yet</b><span>A month shows here once Widebed has paid it.</span></div>
-        <UnitFilterBar v-if="!unitId" :units="codes" v-model="pick" />
+        <UnitFilterBar v-if="!unitId" :units="unitList" :noun="['payment', 'payments']" v-model="pick" />
         <section v-for="g in groups" :key="g.month + pick" class="card" style="overflow: hidden">
           <div style="padding: 16px 18px; display: flex; align-items: center; gap: 12px; background: var(--tint-2)">
             <span class="bubble sm green" v-html="icon('check', 20, 2.4)"></span>
@@ -54,6 +54,8 @@ export default {
   data() { return { loading: true, error: '', payments: [], pick: '', view: null, busy: {}, dmy, monthName, rm }; },
   computed: {
     codes() { return [...new Set(this.payments.map(p => p.unit))].sort(); },
+    // For the unit filter: building and how many payments each unit has
+    unitList() { const m = new Map(); for (const p of this.payments) { const u = m.get(p.unit) || m.set(p.unit, { code: p.unit, property: p.property || '', count: 0 }).get(p.unit); u.count++; } return [...m.values()]; },
     shown() { return this.pick && this.codes.includes(this.pick) ? this.payments.filter(p => p.unit === this.pick) : this.payments; },
     groups() { const m = new Map(); for (const p of this.shown) { if (!m.has(p.month)) m.set(p.month, []); m.get(p.month).push(p); } return [...m].map(([month, items]) => ({ month, items, total: items.reduce((s, p) => s + (+p.amount || 0), 0), date: items.map(p => p.paidDate || '').sort().pop() })); },
     year() { return new Date(Date.now() + 8 * 3600e3).getUTCFullYear(); },
