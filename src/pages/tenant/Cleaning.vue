@@ -156,6 +156,7 @@
 import Loader from '@/components/Loader.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { tcall } from '@/lib/tenant.js';
+import { live } from '@/lib/live.js';
 import { keepDraft, takeDraft } from '@/lib/drafts.js';
 import { rm, dateTime } from '@/lib/format.js';
 import { icon } from '@/lib/icons.js';
@@ -212,6 +213,8 @@ export default {
     // The choices and the step are kept over a reload (lib/drafts.js). The payment screenshot is not.
     this.dropDraft = keepDraft('cleaning', () => (this.mode && !this.busy && this.f.date ? { mode: this.mode, step: this.step, f: { ...this.f } } : null), () => this.busy || this.up.busy);
     this.load();
+    // Near-live: after every live check (about every 10 s) the cleaning is asked for again quietly (lib/live.js)
+    this.$watch(() => live.at, () => this.quiet());
   },
   unmounted() { this.dropDraft?.(); if (this.up.preview) URL.revokeObjectURL(this.up.preview); },
   methods: {
@@ -258,6 +261,21 @@ export default {
       this.step = Math.max(0, Math.min(Number(d.step) || 0, this.steps.length - 1, missing < 0 ? Infinity : missing));
       this.page = Math.max(0, this.months.indexOf(f.date.slice(0, 7)));
       if (d.f.date && (!f.date || !f.slotId)) this.formErr = 'The time you picked is no longer free. Please choose again.';
+    },
+    // A quiet refresh never takes away what the tenant is doing: while they pick a day, time or type, pay or confirm a cancel,
+    // only the data under the form changes (free days, status), and a day or time that was just taken is cleared with a note.
+    // Otherwise the page redraws as on opening.
+    async quiet() {
+      if (this.loading || this.busy || this.up.busy || !this.info) return;
+      try {
+        const info = await tcall('cleaning');
+        if (JSON.stringify(info) === JSON.stringify(this.info)) return;
+        const doing = this.ask || this.up.file || (this.mode && (this.step > 0 || this.f.date || this.f.slotId || this.mode === 'change'));
+        if (!doing) return this.apply(info);
+        this.info = info;
+        if (this.mode && this.f.date && !this.pickable.includes(this.f.date)) { this.f.date = ''; this.f.slotId = ''; this.step = 0; this.formErr = 'The day you picked was just taken. Please choose another.'; }
+        else if (this.mode && this.f.slotId && !(this.freeOf(this.f.date, this.f.slotId) > 0)) { this.f.slotId = ''; this.step = Math.min(this.step, this.steps.indexOf('time')); this.formErr = 'The time you picked was just taken. Please choose another.'; }
+      } catch { /* signed out or offline: the next full load handles it */ }
     },
     startChange() { this.f = blank(); this.page = 0; this.step = 0; this.formErr = ''; this.msg = ''; this.mode = 'change'; },
     next() { this.formErr = ''; if (this.canNext) { this.step = Math.min(this.step + 1, this.steps.length - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); } },

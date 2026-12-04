@@ -5,6 +5,9 @@
 //   login { bookingNo, password }        -> { token, bookingNo, until }   wrong tries are counted (5 per booking no., 20 per address,
 //                                                                           15 minutes), same as the owner sign-in (api/login-guard.js)
 //   stay   Authorization: Tenant <token> -> { stay }                      My stay: unit, dates, deposit, door passcode during the stay
+//   issues / issueRaise { title, area, body, phone?, rid?, month?, sig? } -> { areas, issues, canNew }   Issues (api/_issues.js)
+//   issuePhoto { name, mimeType, size, rid?, month?, sig? } -> { uploadUrl, rid, month, sig }
+//   issueChat { requestId } / issueSend { requestId, text, image? } -> { canSend, messages }; issuePic { requestId, messageId } -> { data }
 // The automation (Widebed's own check-in email system):
 //   issue { bookingNo }   header X-Automation-Key: <TENANT_AUTOMATION_KEY>
 //                                         -> { bookingNo, password, link, loginFrom, loginUntil }
@@ -22,7 +25,7 @@
 //                                every reset, and a session made with an older v stops working (old phones are logged out)
 //   tenantSettings/main          { daysAfter, updatedAt, updatedBy }
 //   loginGuard/t_<hash of booking no.> and loginGuard/i_<hash of address>   wrong-password counts (shared address count with owners)
-// The password itself is never stored or logged. The PMS is read with PMS_ADMIN_JSON; nothing is written to the PMS.
+// The password itself is never stored or logged. The PMS is read with PMS_ADMIN_JSON; the PMS is only written by Cleaning and Issues.
 //
 // Who can sign in: the booking exists, is not cancelled, has a password, and today (Malaysia) is from 1 day before check-in to
 // <daysAfter> days after check-out (the check-out after an early termination). Checked again on EVERY request.
@@ -41,6 +44,7 @@ import { promisify } from 'node:util';
 import { HttpError, pms, portal, getDoc, setDoc, deleteDoc, query, batchGet, lower, myDay, send, fail } from './_lib.js';
 import { day, nightsOf } from './_data.js';
 import { cleaningInfo, requestCleaning, changeCleaning, cancelCleaning, cleaningSlip, cleaningPaid } from './_cleaning.js';
+import { issuesInfo, raiseIssue, issuePhoto, issueChat, issueSend, issuePic } from './_issues.js';
 
 const scrypt = promisify(scryptCb);
 const DEFAULT_DAYS_AFTER = 30, DAYS_BEFORE = 1, MAX_DAYS_AFTER = 365;
@@ -290,6 +294,15 @@ export default async function handler(req, res) {
         return send(res, 200, await cleaningInfo(b));
       }
       case 'cleaningSlip': { const { b } = await tenantOf(req); return send(res, 200, await cleaningSlip(b, body, String(req.headers.origin || ''))); }
+
+      // Issues (4 Dec 2026): the tenant's reports become PMS tickets hidden from the owner (api/_issues.js)
+      case 'issues': { const { b } = await tenantOf(req); return send(res, 200, await issuesInfo(b)); }
+      case 'issuePhoto': { const { b } = await tenantOf(req); return send(res, 200, await issuePhoto(b, body, String(req.headers.origin || ''))); }
+      case 'issueChat': case 'issueSend': case 'issuePic': {
+        const { b } = await tenantOf(req);
+        return send(res, 200, await { issueChat, issueSend, issuePic }[body.action](b, body));
+      }
+      case 'issueRaise': { const { b } = await tenantOf(req); await raiseIssue(b, body); return send(res, 200, await issuesInfo(b)); }
 
       case 'issue': {
         const key = String(req.headers['x-automation-key'] || ''), want = secret('TENANT_AUTOMATION_KEY');

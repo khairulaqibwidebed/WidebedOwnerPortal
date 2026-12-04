@@ -1,5 +1,5 @@
 // The owner's profile and units ('overview'), shared by the shell and the pages so one screen asks the server only once.
-// Kept for 30 seconds (the server keeps the same data 30 seconds too). Cleared on sign-out.
+// Kept until live data (lib/live.js) brings a newer answer, at most 30 seconds. Cleared on sign-out.
 import { reactive } from 'vue';
 import { call } from '@/lib/api.js';
 import { live } from '@/lib/live.js';

@@ -24,8 +24,9 @@ export function fileLines(rec) {
   return { lines, expenses: exps.map(e => ({ description: e.description, amount: e.amount })) };
 }
 
-// The owner's units with property, the date they became the owner, and their statements (kept 5 minutes per owner)
-const cache = cached(5 * 60000);
+// The owner's units with property, the date they became the owner, and their statements (kept 60 seconds per owner: they
+// rarely change and reading them takes several reads per unit; bookings and repairs are near-live, see portal.js)
+const cache = cached(60000);
 export const load = owner => cache.get(owner.ownerId, () => readOwner(owner));
 async function readOwner(owner) {
   const k = pms();

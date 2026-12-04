@@ -53,6 +53,10 @@ const FAQ = [
     { q: 'How do I pay for a cleaning?', a: 'Choose Cash to pay the housekeeper after the cleaning, or QR to pay once Widebed accepts it. For QR, scan the code, pay the exact amount, then add the screenshot of your payment and tap Confirm payment.' },
     { q: 'Can I change or cancel a cleaning?', a: 'Yes, up to 24 hours before it starts. The Cleaning page shows the exact time. A cleaning paid by QR can be moved to another day, but not cancelled.' }
   ] },
+  { title: 'Issues', icon: 'wrench', items: [
+    { q: 'Something is broken. How do I tell Widebed?', a: 'Open Issues, tap Report an issue, say where it is and what happened, add up to 5 photos if you can, then send. It shows as In review until Widebed accepts it, then In progress and Completed.' },
+    { q: 'Can I message Widebed about my report?', a: 'Yes, while it is In review. Tap Messages to write or send a photo. The chat closes once your report is accepted or declined.' }
+  ] },
   { title: 'Your stay and account', icon: 'home', items: [
     { q: 'When do I get my deposit back?', a: 'After check-out, less any charges, as set out in your booking terms.' },
     { q: 'How long can I use this page?', a: 'Until the date shown at the bottom of the My stay page, shortly after your check-out. Your sign-in opens one day before check-in.' },

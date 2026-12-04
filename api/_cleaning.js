@@ -154,11 +154,11 @@ async function payInfo(b, withQr) {
 }
 
 // ---------- Drive: the payment screenshot (same folders as the PMS: Offline Payments / <month> / "<label> (<last 5 of id>)") ----------
-const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
+export const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const qs = s => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const monthFolder = () => { const d = new Date(Date.now() + 8 * 3600e3); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]}`; };
-async function folder(tok, parent, name, create = true) {
+export const monthFolder = () => { const d = new Date(Date.now() + 8 * 3600e3); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]}`; };
+export async function folder(tok, parent, name, create = true) {
   const url = `${DRIVE_API}/files?q=${encodeURIComponent(`'${qs(parent)}' in parents and name='${qs(name)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`;
   const found = (await (await dg(url, tok)).json()).files?.[0];
   if (found || !create) return found?.id || '';

@@ -124,8 +124,8 @@ export async function listIds(key, collection) {
   return ids;
 }
 // Documents of a sub-collection, e.g. units/{id}/ownership
-export async function listSub(key, path) {
-  const j = await call(key, `${base(key)}/${path}?pageSize=100`);
+export async function listSub(key, path, extra = '') {
+  const j = await call(key, `${base(key)}/${path}?pageSize=100${extra}`);
   return (j?.documents || []).map(plain);
 }
 export async function setDoc(key, path, data) {

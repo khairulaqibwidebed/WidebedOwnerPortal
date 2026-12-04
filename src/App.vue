@@ -86,6 +86,7 @@ export default {
       tenantTabs: [
         { to: '/t/stay', label: 'My stay', icon: 'home' },
         { to: '/t/cleaning', label: 'Cleaning', icon: 'broom' },
+        { to: '/t/issues', label: 'Issues', icon: 'wrench' },
         { to: '/t/help', label: 'Help', icon: 'help' }
       ],
       tabs: [
@@ -121,10 +122,10 @@ export default {
     // Name for the avatar and side menu
     inApp: { immediate: true, handler(v) {
       if (v && !me.profile) getOverview().catch(() => {});
-      // Load the other lists in the background, so the next page opens straight away (lib/api.js keeps them 60 seconds)
+      // Load the other lists in the background, so the next page opens straight away (lib/api.js keeps them; live data asks again every 10 seconds)
       if (v) setTimeout(() => ['stays', 'payments', 'tickets', 'bookingRequests'].forEach(a => call(a).catch(() => {})), 300);
       if (v) prefetch(false);
-      // Live data: owner pages ask the server again every 45 s while on screen, and on coming back (lib/live.js)
+      // Live data: owner pages ask the server again every 10 s while on screen, and on coming back (lib/live.js)
       if (v) startLive(refreshCalls); else stopLive(refreshCalls);
       if (v && takeWelcome('owner')) this.welcome = 'owner';
     } },

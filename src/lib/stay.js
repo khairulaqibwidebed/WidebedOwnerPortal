@@ -1,11 +1,11 @@
 // The tenant's stay (api/tenant.js action 'stay'), shared by My stay, My account and the letter in the header.
-// Kept in this browser tab so pages open straight away: younger than 1 minute it is used as it is; up to 30 minutes old it is
+// Kept in this browser tab so pages open straight away: younger than 10 seconds it is used as it is (near-live); up to 30 minutes old it is
 // shown straight away and fetched again quietly. Cleared on sign-in and sign-out (clearStay). The door passcode is never kept.
 import { reactive } from 'vue';
 import { tcall } from '@/lib/tenant.js';
 import { bump } from '@/lib/live.js';
 
-const KEY = 'wb-stay', FRESH = 60 * 1000, STALE = 30 * 60 * 1000;
+const KEY = 'wb-stay', FRESH = 10 * 1000, STALE = 30 * 60 * 1000;
 export const stay = reactive({ s: null, at: 0 });
 // a copy kept after a reload has no door passcode (_restored): My stay fetches the stay again before showing the door card
 try { const k = JSON.parse(sessionStorage.getItem(KEY) || 'null'); if (k && Date.now() - k.at < STALE) { stay.s = { ...k.s, _restored: true }; stay.at = k.at; } } catch { /* ignore */ }

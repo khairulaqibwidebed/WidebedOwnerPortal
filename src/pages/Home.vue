@@ -1,7 +1,8 @@
 <template>
   <!-- Owner home (Dec 2026 redesign): what was paid, four shortcuts and what is happening now. Uses only data the portal already had. -->
   <div class="stack lg">
-    <div class="page-head" style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+    <!-- The button sits on the header's bottom row, under the avatar, so it lines up with the cards' right edge (home-head) -->
+    <div class="page-head home-head" style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap">
       <div><p class="soft">{{ hello }},</p><h1 class="hi">{{ name }}</h1><LiveMark :style="{ marginTop: '8px', visibility: loading ? 'hidden' : null }" /></div>
       <router-link :to="{ path: '/stays', query: { book: 1 } }" class="btn wide-only"><span v-html="icon('plus', 20)"></span>Book my own unit</router-link>
     </div>
@@ -134,4 +135,5 @@ export default {
 @media (min-width: 1024px) { .home-bottom { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; } }
 .wide-only { display: none; }
 @media (min-width: 1024px) { .wide-only { display: inline-flex; } section.wide-only, div.wide-only { display: block; } .phone-only { display: none; } }
+.shell .page > .stack > .page-head.home-head { padding-right: 0; }
 </style>

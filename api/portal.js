@@ -20,8 +20,9 @@ import { load, day, nightsOf, fileLines, ticketOf, statementOf } from './_data.j
 const TERMS_VERSION = '2026-11-27-v1';
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o?.[k] != null && o[k] !== '').map(k => [k, o[k]]));
 
-// Bookings and repairs are read once per unit, so they are kept 2 minutes
-const staysCache = cached(2 * 60000), ticketsCache = cached(2 * 60000);
+// Bookings and repairs are read once per unit. Kept 5 seconds (Dec 2026, near-live): open pages ask every 10 seconds, and
+// several pages and tabs asking at once still share one read
+const staysCache = cached(5000), ticketsCache = cached(5000);
 const keyOf = (owner, rows) => `${owner.ownerId}:${rows.map(r => r.id).join(',')}`;
 const staysCached = (owner, rows) => staysCache.get(keyOf(owner, rows), () => stays(rows));
 // 27 Nov 2026: gross rental of one stay = the room rental the guest was charged for the stay, BEFORE OTA commission, fees and SST.
@@ -35,11 +36,15 @@ function grossOf(b, src) {
   const v = money(long ? (b.monthlyRent || b.rental) : b.rental);
   return v == null ? {} : { grossRental: v, grossPer: long ? 'month' : 'stay' };
 }
+// The booking fields stays() and grossOf() use. KEEP IN STEP with them: a field missing here simply reads as empty.
+const OFFLINE_FIELDS = ['status', 'arrival', 'departure', 'nights', 'ezeeReservationNo', 'longTerm', 'monthlyRent', 'rental'];
+const EZEE_FIELDS = ['status', 'arrival', 'departure', 'nights', 'reservationNo', 'allRoomCharges', 'edits.allRoomCharges'];
 async function stays(rows) {
   const k = pms(), months = monthsBack(14, 3), out = [];
   await Promise.all(rows.map(async r => {
-    const [off, ez] = await Promise.all([query(k, 'offlineBookings', [['unitId', 'EQUAL', r.id]], 500),
-      query(k, 'bookings', [['unitId', 'EQUAL', r.id], ['departureMonth', 'IN', months]], 500)]);
+    // Dec 2026 (speed): only the fields used below are read, not whole bookings (guest details, notes and history stay in the PMS)
+    const [off, ez] = await Promise.all([query(k, 'offlineBookings', [['unitId', 'EQUAL', r.id]], 500, OFFLINE_FIELDS),
+      query(k, 'bookings', [['unitId', 'EQUAL', r.id], ['departureMonth', 'IN', months]], 500, EZEE_FIELDS)]);
     const have = new Set(off.map(b => String(b.ezeeReservationNo || '')).filter(Boolean));
     const add = (b, src) => {
       if (lower(b.status) === 'cancelled' || !b.arrival || !b.departure) return;
@@ -48,7 +53,9 @@ async function stays(rows) {
     };
     off.forEach(b => add(b, 'Widebed')); ez.filter(b => !have.has(String(b.reservationNo || b.id))).forEach(b => add(b, 'eZee'));
   }));
-  return out.sort((a, b) => b.arrival.localeCompare(a.arrival));
+  // Units are read at the same time and finish in any order: the full sort keeps the list in the same order on every read, so
+  // live data (src/lib/live.js) only sees a change when something really changed
+  return out.sort((a, b) => b.arrival.localeCompare(a.arrival) || a.unit.localeCompare(b.unit) || b.departure.localeCompare(a.departure) || a.source.localeCompare(b.source));
 }
 
 // ---------- Owner booking requests (27 Nov 2026) ----------
@@ -59,7 +66,7 @@ async function myRequests(owner, rows) {
   const ids = new Set(rows.map(r => r.id));
   const list = await query(pms(), 'ownerBookingRequests', [['ownerId', 'EQUAL', owner.ownerId]], 300);
   return list.filter(r => ids.has(r.unitId) && r.status !== 'cancelled').map(requestOf)
-    .sort((a, b) => b.arrival.localeCompare(a.arrival));
+    .sort((a, b) => b.arrival.localeCompare(a.arrival) || String(a.id).localeCompare(String(b.id)));
 }
 // The owner asks staff to book their own unit. Staff see it in the PMS (Portfolio > Bookings, Owner requests) and a notification goes to Directors and Operations.
 async function requestBooking(owner, user, row, b) {
@@ -105,7 +112,8 @@ async function tickets(rows) {
         status: TICKET[t.status] || 'In progress', hasFiles: !!t.driveFolderId });
     }
   }));
-  return out.sort((a, b) => b.date.localeCompare(a.date));
+  // Same date: by unit, then by repair, so the order never changes between reads (see stays above)
+  return out.sort((a, b) => b.date.localeCompare(a.date) || a.unit.localeCompare(b.unit) || String(a.id).localeCompare(String(b.id)));
 }
 export default async function handler(req, res) {
   try {
@@ -175,7 +183,7 @@ export default async function handler(req, res) {
         const t = await ticketOf(all, String(b.id || ''));
         if (!t.driveFolderId) return send(res, 200, { files: [] });
         const files = (await listFolder(await driveToken(), t.driveFolderId)).filter(f => /^(image|video)\//.test(f.mimeType));
-        return send(res, 200, { files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: +f.size || 0, at: f.createdTime || '' })).sort((a, b) => a.at.localeCompare(b.at)) });
+        return send(res, 200, { files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: +f.size || 0, at: f.createdTime || '' })).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)) });   // fixed order, so live checks only see real changes
       }
       default: throw new HttpError(400, 'Unknown request.');
     }
