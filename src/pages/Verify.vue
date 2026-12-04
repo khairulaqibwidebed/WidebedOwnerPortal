@@ -1,32 +1,41 @@
 <template>
-  <div>
-    <div class="brand-head"><img src="/logo.png" alt="" /><h1>Check your email</h1></div>
-    <div class="card">
-      <p style="margin-top:0">We sent a link to <b>{{ email }}</b>. Open it to confirm this is your email, then come back here.</p>
-      <button class="btn block" :disabled="busy" @click="check">I've confirmed my email</button>
-      <button class="btn ghost block" :disabled="busy || cooldown" @click="resend">{{ cooldown ? 'Email sent' : 'Send the email again' }}</button>
-      <div v-if="msg" class="ok">{{ msg }}</div>
-      <div v-if="error" class="err">{{ error }}</div>
+  <AuthPage kind="owner">
+    <div class="auth-head">
+      <span class="bubble lg" style="width: 80px; height: 80px; border-radius: 26px" v-html="icon('chat', 38)"></span>
+      <h1>Check your email</h1>
+      <p class="soft" style="font-size: 16px">We sent a link to<br /><b style="color: var(--ink)">{{ email }}</b></p>
+      <p class="soft">Open the link in that email, then come back here.</p>
     </div>
-    <p class="center hint"><button class="link-btn" @click="out">Use a different account</button></p>
-  </div>
+    <div class="stack">
+      <button class="btn block" :disabled="busy" @click="check">I have opened the link</button>
+      <button class="btn line block" :disabled="busy || cooldown" @click="resend">{{ cooldown ? 'Email sent' : 'Send the email again' }}</button>
+      <div v-if="msg" class="ok pop">{{ msg }}</div>
+      <div v-if="error" class="err pop" role="alert">{{ error }}</div>
+      <p class="soft center small">Can't find it? Look in your spam folder. <button class="link-btn" @click="out">Use a different email</button></p>
+    </div>
+  </AuthPage>
 </template>
 
 <script>
+import { clearCalls } from '@/lib/api.js';
 import { sendEmailVerification, signOut } from 'firebase/auth';
 import { auth } from '@/firebase.js';
 import { session } from '@/lib/session.js';
 import { friendlyAuthError } from '@/lib/format.js';
+import { icon } from '@/lib/icons.js';
+import AuthPage from '@/components/AuthPage.vue';
 
 export default {
+  components: { AuthPage },
   data() { return { busy: false, msg: '', error: '', cooldown: false }; },
   computed: { email() { return session.user?.email || ''; } },
   methods: {
+    icon,
     async check() {
       this.error = this.msg = ''; this.busy = true;
       try {
         await auth.currentUser.reload(); await auth.currentUser.getIdToken(true);
-        if (auth.currentUser.emailVerified) { session.verified = true; this.$router.replace('/units'); }
+        if (auth.currentUser.emailVerified) { session.verified = true; this.$router.replace('/home'); }
         else this.error = 'Not confirmed yet. Open the link in the email first.';
       } catch (e) { this.error = friendlyAuthError(e); }
       finally { this.busy = false; }
@@ -37,7 +46,7 @@ export default {
       catch (e) { this.error = friendlyAuthError(e); }
       finally { this.busy = false; }
     },
-    async out() { await signOut(auth); this.$router.replace('/login'); }
+    async out() { clearCalls(); await signOut(auth); this.$router.replace('/login'); }
   }
 };
 </script>

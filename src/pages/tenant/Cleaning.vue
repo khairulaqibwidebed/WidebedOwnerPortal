@@ -1,117 +1,151 @@
 <template>
-  <div>
-    <!-- 2 Dec 2026: Tenant portal Stage 2, Cleaning (api/tenant.js -> api/_cleaning.js). Replaces the old PMS cleaning links. -->
-    <h1 class="page-h">Cleaning</h1>
-    <p class="page-sub">Ask for a cleaning of your unit during your stay.</p>
+  <div class="stack lg">
+    <!-- Tenant portal, Cleaning (api/tenant.js -> api/_cleaning.js). Dec 2026: asked one question per screen. Rules, prices and payment logic unchanged. -->
+    <div class="page-head" v-if="!mode || !info || !info.enabled"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
     <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
-      <template v-if="info">
-        <div v-if="msg" class="ok pop">{{ msg }}</div>
+      <div v-if="info" class="stack">
+        <div v-if="msg" class="ok pop" role="status">✓ {{ msg }}</div>
 
         <!-- The current (or last) request -->
-        <div class="card" v-if="r">
-          <div class="cl-head"><b>{{ r.status === 'done' || r.status === 'cancelled' || r.status === 'rejected' ? 'Last cleaning request' : 'Your cleaning' }}</b>
-            <span class="chip" :class="chipOf(r)">{{ statusText(r) }}</span></div>
-          <div class="row"><span>Day</span><span>{{ dayText(r.date) }}</span></div>
-          <div class="row"><span>Time</span><span>{{ r.slotLabel + (r.slotTime ? ' (' + r.slotTime + ')' : '') }}</span></div>
-          <div class="row"><span>Cleaning</span><span>{{ r.typeLabel }}</span></div>
-          <div class="row" v-if="r.payMethod"><span>Payment</span><span>{{ payText(r) }}</span></div>
-          <p class="hint" v-if="r.status === 'pending'">Widebed will confirm your cleaning soon.{{ r.payMethod === 'qr' && !r.paid ? ' You pay by QR once it is accepted.' : '' }}</p>
-          <p class="hint" v-if="r.status === 'assigned' && r.payMethod === 'cash'">Please pay {{ rm(r.amount) }} in cash to the housekeeper after the cleaning.</p>
+        <section class="card pad stack" v-if="r && mode !== 'change'">
+          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+            <b style="font-size: 17px">{{ r.status === 'done' || r.status === 'cancelled' || r.status === 'rejected' ? 'Your last cleaning' : 'Your cleaning' }}</b>
+            <span class="tag" :class="chipOf(r)" style="margin-left: auto">{{ statusText(r) }}</span>
+          </div>
+          <div class="mini">
+            <div><small>Day</small><b>{{ dayText(r.date) }}</b></div>
+            <div><small>Time</small><b>{{ r.slotLabel }}{{ r.slotTime ? ' · ' + r.slotTime : '' }}</b></div>
+            <div><small>Cleaning</small><b>{{ r.typeLabel }}</b></div>
+            <div v-if="r.payMethod"><small>Payment</small><b>{{ payText(r) }}</b></div>
+          </div>
+          <div class="steps" v-if="['pending', 'assigned', 'done'].includes(r.status)">
+            <div v-for="(s, i) in progress" :key="i" class="step" :class="s.state"><i v-html="s.state === 'done' ? icon('check', 15, 3) : String(i + 1)"></i>{{ s.label }}</div>
+          </div>
+          <p class="soft small" v-if="r.status === 'pending'">Widebed will confirm your cleaning soon.{{ r.payMethod === 'qr' && !r.paid ? ' You pay by QR once it is accepted.' : '' }}</p>
+          <p class="soft small" v-if="r.status === 'assigned' && r.payMethod === 'cash'">Please pay {{ rm(r.amount) }} in cash to the housekeeper after the cleaning.</p>
           <p class="err" v-if="r.rejectReason">Reason: {{ r.rejectReason }}</p>
-          <p class="hint" v-if="r.status === 'rejected' && r.paid">You have already paid, so please pick another day below.</p>
-          <p class="hint" v-if="r.changeUntil && (r.canChange || r.canCancel)">You can {{ r.canCancel ? 'change or cancel' : 'change' }} it until {{ when(r.changeUntil) }}.</p>
-          <p class="hint" v-else-if="['pending', 'assigned'].includes(r.status) && !r.canChange">It starts in less than 24 hours. To change it, please contact Widebed.</p>
-          <div v-if="formErr && mode !== 'new' && mode !== 'change'" class="err pop">{{ formErr }}</div>
-          <div class="cl-acts" v-if="mode !== 'change' && (r.canChange || r.canCancel)">
-            <button type="button" class="btn ghost small" v-if="r.canChange" :disabled="busy" @click="startChange">{{ r.status === 'rejected' ? 'Pick another day' : 'Change day or time' }}</button>
-            <button type="button" class="btn ghost small" v-if="r.canCancel" :disabled="busy" @click="ask = true">Cancel cleaning</button>
+          <p class="soft small" v-if="r.status === 'rejected' && r.paid">You have already paid, so please pick another day below.</p>
+          <p class="soft small" v-if="r.changeUntil && (r.canChange || r.canCancel)">You can {{ r.canCancel ? 'change or cancel' : 'change' }} it until {{ when(r.changeUntil) }}.</p>
+          <p class="soft small" v-else-if="['pending', 'assigned'].includes(r.status) && !r.canChange">It starts in less than 24 hours. To change it, please contact Widebed.</p>
+          <div v-if="formErr && !mode" class="err pop">{{ formErr }}</div>
+          <div class="btn-row" v-if="r.canChange || r.canCancel">
+            <button type="button" class="btn light sm" v-if="r.canChange" :disabled="busy" @click="startChange">{{ r.status === 'rejected' ? 'Pick another day' : 'Change day or time' }}</button>
+            <button type="button" class="btn line sm" v-if="r.canCancel" :disabled="busy" @click="ask = true">Cancel cleaning</button>
           </div>
+        </section>
 
-          <!-- QR: only after Widebed accepts -->
-          <div class="cl-qr" v-if="r.needsPay">
-            <b>Pay by QR to confirm</b>
-            <template v-if="info.pay && info.pay.qr">
-              <img :src="info.pay.qr" alt="Widebed payment QR" class="cl-qr-img" />
-              <div class="cl-qr-amt">{{ rm(r.amount) }}</div>
-              <div class="hint center">to {{ info.pay.accountName || 'Widebed' }}</div>
-              <a class="btn ghost small" :href="info.pay.qr" :download="'Widebed-QR' + qrExt">Save QR</a>
-              <ol class="cl-steps"><li>Scan the QR with your banking app, or save it and pick it from your gallery.</li><li>Pay exactly {{ rm(r.amount) }}.</li><li>Choose the screenshot of your payment, then press Confirm payment.</li></ol>
-              <!-- 2 Dec 2026: pick the screenshot first; Confirm payment only works once one is picked -->
-              <label class="btn ghost block" :class="{ disabled: up.busy }" for="clSlip">{{ up.file ? 'Choose a different screenshot' : 'Choose payment screenshot' }}</label>
-              <input id="clSlip" type="file" accept="image/*,application/pdf" hidden :disabled="up.busy" @change="pickSlip" />
-              <div class="cl-slip" v-if="up.file">
-                <img v-if="up.preview" :src="up.preview" alt="Your payment screenshot" />
-                <span>{{ up.file.name }}</span>
-              </div>
-              <button type="button" class="btn block" :class="{ 'is-busy': up.busy }" :disabled="!up.file || up.busy" @click="confirmPay">{{ up.busy ? `Sending… ${up.pct}%` : 'Confirm payment' }}</button>
-              <p class="hint" v-if="!up.file">Choose the screenshot of your payment first.</p>
-              <div class="err pop" v-if="up.error">{{ up.error }}</div>
-            </template>
-            <p class="hint" v-else>The QR is not available right now. Please contact Widebed.</p>
+        <!-- QR: only after Widebed accepts -->
+        <section class="card pad" v-if="r && r.needsPay && mode !== 'change'" style="display: grid; gap: 16px; justify-items: center; text-align: center">
+          <div><p class="soft">Please pay</p><div class="amount num">{{ rm(r.amount) }}</div><p class="soft small" v-if="info.pay">to {{ info.pay.accountName || 'Widebed' }}</p></div>
+          <template v-if="info.pay && info.pay.qr">
+            <div class="qr-box"><img :src="info.pay.qr" alt="Widebed payment QR code" /></div>
+            <a class="btn line sm" :href="info.pay.qr" :download="'Widebed-QR' + qrExt"><span v-html="icon('download', 18)"></span>Save QR to my phone</a>
+            <ol class="qr-steps"><li>Scan it with your bank app, or pick the saved QR from your gallery.</li><li>Pay exactly {{ rm(r.amount) }}.</li><li>Add the screenshot of your payment below, then tap Confirm payment.</li></ol>
+            <label class="upload" :class="{ disabled: up.busy }" for="clSlip" style="width: 100%"><span v-html="icon('upload', 24)"></span><b>{{ up.file ? 'Choose a different screenshot' : 'Add payment screenshot' }}</b><span class="soft small">Picture or PDF, up to 10 MB</span></label>
+            <input id="clSlip" type="file" accept="image/*,application/pdf" hidden :disabled="up.busy" @change="pickSlip" />
+            <div class="slip-preview" v-if="up.file"><img v-if="up.preview" :src="up.preview" alt="Your payment screenshot" /><span>{{ up.file.name }}</span></div>
+            <button type="button" class="btn block" :class="{ 'is-busy': up.busy }" :disabled="!up.file || up.busy" @click="confirmPay">{{ up.busy ? `Sending… ${up.pct}%` : 'Confirm payment' }}</button>
+            <p class="soft small" v-if="!up.file">Add the screenshot of your payment first.</p>
+            <div class="err pop" v-if="up.error" style="width: 100%">{{ up.error }}</div>
+            <p class="soft small">Paid by QR: you can still move it to another day, but not cancel it.</p>
+          </template>
+          <p class="soft" v-else>The QR is not available right now. Please contact Widebed.</p>
+        </section>
+
+        <div class="card pad" v-if="!info.enabled"><p class="soft">{{ info.reason }}</p></div>
+
+        <!-- Ask for a cleaning (or change the day): one step at a time -->
+        <form v-else-if="mode" class="stack" @submit.prevent="send" novalidate>
+          <!-- The step's heading (Back, progress, question). Sits on the dark photo when it is the first thing on the page. -->
+          <div class="step-head stack" style="gap: 8px">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
+            <button type="button" class="back" style="background: none; border: 0; padding: 0; cursor: pointer; font: inherit" v-if="step > 0 || mode === 'change'" @click="prev"><span v-html="icon('chevl', 20)"></span>Back</button><span v-else></span>
+            <div style="display: flex; align-items: center; gap: 10px"><div class="dots" aria-hidden="true"><i v-for="(x, i) in steps" :key="x" :class="{ on: i === step, done: i < step }"></i></div><span class="soft small">Step {{ step + 1 }} of {{ steps.length }}</span></div>
           </div>
-        </div>
+          <p class="soft small" v-if="mode === 'change'">Choosing a new day and time. Widebed will confirm it again.{{ r && r.paid ? ' Your QR payment stays with this cleaning.' : '' }}</p>
+          <template v-if="pickable.length">
+            <h1 class="hi" v-if="cur === 'day'">Which day should we clean?</h1>
+            <div v-else-if="cur === 'time'"><h1 class="hi">What time suits you?</h1><p class="soft">{{ dayText(f.date) }} · <button type="button" class="link-btn" @click="step = 0">change day</button></p></div>
+            <div v-else-if="cur === 'type'"><h1 class="hi">What kind of cleaning?</h1><p class="soft">{{ dayText(f.date) }} · {{ slotOf ? slotOf.label : '' }}</p></div>
+            <h1 class="hi" v-else-if="cur === 'confirm'">{{ mode === 'change' ? 'Send the new time?' : 'Check and send' }}</h1>
+          </template>
+          </div>
+          <div v-if="!pickable.length" class="card pad"><p class="soft">There are no free days to pick during your stay right now. Please try again later or contact Widebed.</p></div>
 
-        <div class="card" v-if="!info.enabled"><p class="hint">{{ info.reason }}</p></div>
-
-        <!-- Pick a day and time: a new request, or a change -->
-        <form class="card" v-else-if="mode" @submit.prevent="send" novalidate>
-          <div class="cl-head"><b>{{ mode === 'change' ? 'Choose a new day and time' : 'Ask for a cleaning' }}</b>
-            <button type="button" class="link-btn" v-if="mode === 'change'" @click="mode = ''">Back</button></div>
-          <p class="hint" v-if="mode === 'change'">Widebed will confirm the new time again.{{ r && r.paid ? ' Your QR payment stays with this cleaning.' : '' }}</p>
-          <div v-if="!pickable.length" class="hint">There are no free days to pick during your stay right now. Please try again later or contact Widebed.</div>
           <template v-else>
-            <label>Day</label>
-            <div class="cal-bar">
-              <button type="button" class="cal-nav" :disabled="page <= 0" aria-label="Earlier" @click="page--">&#8249;</button>
-              <b>{{ monthTitle }}</b>
-              <button type="button" class="cal-nav" :disabled="page >= months.length - 1" aria-label="Later" @click="page++">&#8250;</button>
-            </div>
-            <div class="cal-grid"><span class="cal-dow" v-for="w in DOW" :key="w">{{ w }}</span>
-              <template v-for="(c, i) in cells" :key="i">
-                <span v-if="!c"></span>
-                <button v-else type="button" class="cal-day" :class="{ on: f.date === c.d, off: !c.ok }" :disabled="!c.ok" :aria-pressed="String(f.date === c.d)" :aria-label="dayText(c.d)" @click="pickDay(c.d)">{{ +c.d.slice(8, 10) }}</button>
-              </template>
-            </div>
-            <template v-if="f.date">
-              <label>Time</label>
-              <div class="cl-slots">
-                <button v-for="s in info.slots" :key="s.id" type="button" class="cl-slot" :class="{ on: f.slotId === s.id }" :disabled="!(freeOf(f.date, s.id) > 0)" :aria-pressed="String(f.slotId === s.id)" @click="f.slotId = s.id">
-                  <b>{{ s.label }}</b><span>{{ isCurrent(f.date, s.id) ? 'Your current time' : freeOf(f.date, s.id) > 0 ? (s.time || 'Available') : 'Full' }}</span>
-                </button>
-              </div>
+            <!-- 1. Day -->
+            <template v-if="cur === 'day'">
+              <section class="card pad stack">
+                <div class="cal-bar">
+                  <button type="button" class="cal-nav" :disabled="page <= 0" aria-label="Earlier month" @click="page--" v-html="icon('chevl', 20)"></button>
+                  <b>{{ monthTitle }}</b>
+                  <button type="button" class="cal-nav" :disabled="page >= months.length - 1" aria-label="Later month" @click="page++" v-html="icon('chev', 20)"></button>
+                </div>
+                <div class="cal-grid"><span class="cal-dow" v-for="w in DOW" :key="w">{{ w }}</span>
+                  <template v-for="(c, i) in cells" :key="i">
+                    <span v-if="!c"></span>
+                    <button v-else type="button" class="cal-day" :class="{ on: f.date === c.d, off: !c.ok }" :disabled="!c.ok" :aria-pressed="String(f.date === c.d)" :aria-label="dayText(c.d)" @click="pickDay(c.d)">{{ +c.d.slice(8, 10) }}</button>
+                  </template>
+                </div>
+                <p class="soft small">Grey days are full or outside your stay.</p>
+              </section>
+              <div class="card" style="padding: 14px 16px; display: flex; gap: 12px; align-items: center" v-if="f.date"><span class="bubble sm" v-html="icon('cal', 20)"></span><div><span class="soft small">You picked</span><b style="display: block">{{ dayText(f.date) }}</b></div></div>
             </template>
-            <template v-if="mode === 'new'">
-              <template v-if="info.types.length > 1">
-                <label for="clType">Type of cleaning</label>
-                <select id="clType" v-model="f.typeId"><option value="">Choose one</option><option v-for="t in info.types" :key="t.id" :value="t.id">{{ t.label + addLabel(t) }}</option></select>
-              </template>
-              <!-- 2 Dec 2026: base (the unit's price) + the chosen type's price -->
-              <label>Payment <b v-if="total != null" class="cl-amt">{{ rm(total) }}</b></label>
-              <!-- 2 Dec 2026: how the price is made up: the unit's standard price, the chosen type's extra (if any), the total -->
-              <div class="cl-bill" v-if="total != null">
-                <div><span>Standard cleaning</span><span>{{ rm(info.pay.amount) }}</span></div>
-                <div v-if="chosenType && chosenType.add"><span>{{ chosenType.label }} ({{ chosenType.add > 0 ? 'extra' : 'less' }})</span><span>{{ (chosenType.add > 0 ? '+' : '-') + rm(Math.abs(chosenType.add)) }}</span></div>
-                <div class="cl-bill-total"><span>Total</span><b>{{ rm(total) }}</b></div>
-              </div>
-              <div class="seg" :style="{ '--i': f.payMethod === 'qr' ? 1 : 0, '--n': 2 }">
-                <button type="button" :class="{ on: f.payMethod === 'cash' }" @click="f.payMethod = 'cash'">Cash</button>
-                <button type="button" :class="{ on: f.payMethod === 'qr' }" :disabled="!(info.pay && info.pay.qrOk)" @click="f.payMethod = 'qr'">QR{{ info.pay && info.pay.qrOk ? '' : ' (not available)' }}</button>
-              </div>
-              <p class="hint">{{ f.payMethod === 'qr' ? 'You pay by QR after Widebed accepts the cleaning.' : f.payMethod === 'cash' ? 'Pay in cash to the housekeeper after the cleaning.' : 'Choose how you will pay.' }}
-                A cleaning paid by QR can be moved to another day but not cancelled.</p>
-              <label for="clPhone">Phone number (optional)</label>
-              <input id="clPhone" v-model.trim="f.phone" type="tel" inputmode="tel" maxlength="30" placeholder="So our housekeeper can contact you" />
-              <label for="clNotes">Anything we should know? (optional)</label>
-              <textarea id="clNotes" v-model="f.notes" maxlength="500" rows="3" placeholder="e.g. Please focus on the kitchen"></textarea>
-              <p class="hint" v-if="info.note">{{ info.note }}</p>
+
+            <!-- 2. Time -->
+            <template v-if="cur === 'time'">
+              <button v-for="(s, i) in info.slots" :key="s.id" type="button" class="choice" :class="{ on: f.slotId === s.id }" :disabled="!(freeOf(f.date, s.id) > 0)" :aria-pressed="String(f.slotId === s.id)" @click="f.slotId = s.id">
+                <span class="bubble" :class="i === 0 ? '' : 'amber'" v-html="icon(i === 0 ? 'sun' : 'sunset')"></span>
+                <span><b>{{ s.label }}</b><span class="soft">{{ isCurrent(f.date, s.id) ? 'Your current time' : freeOf(f.date, s.id) > 0 ? (s.time || 'Available') : 'Full' }}</span></span>
+                <span class="tick" v-html="f.slotId === s.id ? icon('check', 16, 3) : ''"></span>
+              </button>
+              <div class="note"><span v-html="icon('info', 20)"></span><span>You can change the day or time up to 24 hours before. Widebed confirms every cleaning.</span></div>
             </template>
-            <div v-if="formErr" class="err pop">{{ formErr }}</div>
-            <button class="btn block" :class="{ 'is-busy': busy }" :disabled="busy">{{ busy ? 'Sending…' : mode === 'change' ? 'Send new time' : 'Request cleaning' }}</button>
+
+            <!-- 3. Type (only when there is more than one) -->
+            <template v-if="cur === 'type'">
+              <button v-for="(t, i) in info.types" :key="t.id" type="button" class="choice" :class="{ on: f.typeId === t.id }" :aria-pressed="String(f.typeId === t.id)" @click="f.typeId = t.id" style="align-items: flex-start">
+                <span class="bubble" v-html="icon(i === 0 ? 'broom' : 'sparkle')"></span>
+                <span style="flex: 1"><b>{{ t.label }}</b><span class="soft small" v-if="t.add">{{ t.add > 0 ? `Costs ${rm(t.add)} more than standard.` : `Costs ${rm(-t.add)} less than standard.` }}</span>
+                  <b class="num" style="color: var(--accent-ink); margin-top: 6px; font-size: 15px" v-if="info.pay && info.pay.amount != null">{{ rm(Math.max(0, Number(info.pay.amount) + (Number(t.add) || 0))) }}</b></span>
+                <span class="tick" v-html="f.typeId === t.id ? icon('check', 16, 3) : ''"></span>
+              </button>
+            </template>
+
+            <!-- 4. Check and send -->
+            <template v-if="cur === 'confirm'">
+              <section class="card pad" style="padding-top: 6px; padding-bottom: 6px">
+                <div class="kv"><span>Day</span><span>{{ dayText(f.date) }}</span></div>
+                <div class="kv"><span>Time</span><span>{{ slotOf ? slotOf.label + (slotOf.time ? ' · ' + slotOf.time : '') : '' }}</span></div>
+                <div class="kv" v-if="mode === 'new' && chosenType"><span>Cleaning</span><span>{{ chosenType.label }}</span></div>
+                <template v-if="mode === 'new' && total != null">
+                  <div class="bill"><div><span>Standard cleaning</span><b>{{ rm(info.pay.amount) }}</b></div><div v-if="chosenType && chosenType.add"><span>{{ chosenType.label }} ({{ chosenType.add > 0 ? 'extra' : 'less' }})</span><b>{{ (chosenType.add > 0 ? '+ ' : '- ') + rm(Math.abs(chosenType.add)) }}</b></div></div>
+                  <div class="total"><b>Total</b><b class="num">{{ rm(total) }}</b></div>
+                </template>
+              </section>
+              <template v-if="mode === 'new'">
+                <div class="stack" style="gap: 10px"><span class="label" style="margin: 0">How will you pay?</span>
+                  <button type="button" class="choice" :class="{ on: f.payMethod === 'cash' }" :aria-pressed="String(f.payMethod === 'cash')" @click="f.payMethod = 'cash'" style="padding: 14px"><span class="bubble sm" v-html="icon('cash', 20)"></span><span><b>Cash</b><span class="soft small">Pay the housekeeper after the cleaning</span></span><span class="tick" v-html="f.payMethod === 'cash' ? icon('check', 16, 3) : ''"></span></button>
+                  <button type="button" class="choice" :class="{ on: f.payMethod === 'qr' }" :disabled="!(info.pay && info.pay.qrOk)" :aria-pressed="String(f.payMethod === 'qr')" @click="f.payMethod = 'qr'" style="padding: 14px"><span class="bubble sm" v-html="icon('qr', 20)"></span><span><b>QR{{ info.pay && info.pay.qrOk ? '' : ' (not available)' }}</b><span class="soft small">Pay by QR after Widebed accepts it</span></span><span class="tick" v-html="f.payMethod === 'qr' ? icon('check', 16, 3) : ''"></span></button>
+                  <p class="soft small">A cleaning paid by QR can be moved to another day, but not cancelled.</p>
+                </div>
+                <div class="field"><label for="clPhone">Phone number (you can skip this)</label><input id="clPhone" v-model.trim="f.phone" type="tel" inputmode="tel" maxlength="30" placeholder="So our housekeeper can contact you" /></div>
+                <div class="field"><label for="clNotes">Anything we should know? (you can skip this)</label><textarea id="clNotes" v-model="f.notes" maxlength="500" rows="3" placeholder="e.g. Please focus on the kitchen"></textarea></div>
+                <p class="soft small" v-if="info.note">{{ info.note }}</p>
+              </template>
+            </template>
+
+            <div v-if="formErr" class="err pop" role="alert">{{ formErr }}</div>
+            <!-- At the end of the page, not floating over the calendar -->
+            <div class="step-act">
+              <button v-if="cur !== 'confirm'" type="button" class="btn block" :disabled="!canNext" @click="next">Next<span v-html="icon('chev', 20)"></span></button>
+              <button v-else class="btn block" :class="{ 'is-busy': busy }" :disabled="busy">{{ busy ? 'Sending…' : mode === 'change' ? 'Send new time' : 'Send my request' }}</button>
+            </div>
           </template>
         </form>
-      </template>
+      </div>
     </Loader>
-    <Transition name="sheet"><ConfirmDialog v-if="ask" title="Cancel this cleaning?" text="Widebed will be told straight away." ok-label="Cancel cleaning" cancel-label="Keep it" busy-label="Cancelling…" :busy="busy" @cancel="ask = false" @confirm="cancel" /></Transition>
+    <Teleport to="body"><Transition name="sheet"><ConfirmDialog v-if="ask" title="Cancel this cleaning?" text="Widebed will be told straight away." ok-label="Cancel cleaning" cancel-label="Keep it" busy-label="Cancelling…" :busy="busy" @cancel="ask = false" @confirm="cancel" /></Transition></Teleport>
   </div>
 </template>
 
@@ -120,17 +154,19 @@ import Loader from '@/components/Loader.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { tcall } from '@/lib/tenant.js';
 import { rm, dateTime } from '@/lib/format.js';
+import { icon } from '@/lib/icons.js';
 
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// Weeks start on Monday, the same as the booking calendar (Dec 2026)
+const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const STATUS = { pending: 'Waiting for confirmation', assigned: 'Accepted', done: 'Done', rejected: 'Not accepted', cancelled: 'Cancelled' };
+const STATUS = { pending: 'Waiting for Widebed', assigned: 'Accepted', done: 'Done', rejected: 'Not accepted', cancelled: 'Cancelled' };
 const addD = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const blank = () => ({ date: '', slotId: '', typeId: '', payMethod: 'cash', phone: '', notes: '' });
 
 export default {
   components: { Loader, ConfirmDialog },
-  data() { return { DOW, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, busy: false, formErr: '', msg: '', ask: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
+  data() { return { DOW, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, step: 0, busy: false, formErr: '', msg: '', ask: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
   computed: {
     // Price for the chosen type: the unit's base price + the type's price (never below RM0)
     chosenType() { return (this.info?.types || []).find(x => x.id === this.f.typeId) || null; },
@@ -148,8 +184,22 @@ export default {
     monthTitle() { const m = this.months[this.page]; return m ? `${MONTH[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}` : ''; },
     cells() {
       const m = this.months[this.page]; if (!m) return [];
-      const start = m + '-01', out = Array(new Date(start + 'T00:00:00Z').getUTCDay()).fill(null), ok = new Set(this.pickable);
+      const start = m + '-01', out = Array((new Date(start + 'T00:00:00Z').getUTCDay() + 6) % 7).fill(null), ok = new Set(this.pickable);
       for (let d = start; d.slice(0, 7) === m; d = addD(d, 1)) out.push({ d, ok: ok.has(d) });
+      return out;
+    },
+    // Dec 2026: one question per screen. New request: day, time, type (only when there is a choice), check and send. Change: day, time, send.
+    steps() { return this.mode === 'change' ? ['day', 'time', 'confirm'] : ['day', 'time', ...((this.info?.types || []).length > 1 ? ['type'] : []), 'confirm']; },
+    cur() { return this.steps[Math.min(this.step, this.steps.length - 1)]; },
+    canNext() { return this.cur === 'day' ? !!this.f.date : this.cur === 'time' ? !!this.f.slotId : this.cur === 'type' ? !!this.f.typeId : true; },
+    slotOf() { return (this.info?.slots || []).find(s => s.id === this.f.slotId) || null; },
+    // Where the request is: asked -> confirmed -> (paid by QR) -> cleaning day
+    progress() {
+      const r = this.r; if (!r) return [];
+      const qr = r.payMethod === 'qr', st = r.status, acc = st === 'assigned' || st === 'done';
+      const out = [{ label: 'You asked for a cleaning', state: 'done' }, { label: acc ? 'Widebed accepted it' : 'Widebed confirms it', state: acc ? 'done' : 'now' }];
+      if (qr) out.push({ label: r.paid ? 'Paid by QR' : 'Pay by QR', state: r.paid ? 'done' : acc ? 'now' : '' });
+      out.push({ label: st === 'done' ? 'Cleaned' : `We clean on ${this.dayText(r.date).split(',')[0]}`, state: st === 'done' ? 'done' : acc && (!qr || r.paid) ? 'now' : '' });
       return out;
     },
     qrExt() { return /^data:image\/jpe?g/.test(this.info?.pay?.qr || '') ? '.jpg' : '.png'; }
@@ -176,21 +226,24 @@ export default {
     apply(info) {
       this.info = info;
       this.mode = info.enabled && info.canNew ? 'new' : '';
-      this.f = blank(); this.page = 0;
+      this.f = blank(); this.page = 0; this.step = 0;
       if (info.types?.length === 1) this.f.typeId = info.types[0].id;
     },
     async load() {
       this.loading = true; this.error = '';
       try { this.apply(await tcall('cleaning')); }
-      catch (e) { if (e.signedOut) return this.$router.replace({ path: '/login', query: { tab: 'tenant', note: e.code || 'signin' } }); this.error = e.message; }
+      catch (e) { if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } }); this.error = e.message; }
       finally { this.loading = false; }
     },
-    startChange() { this.f = blank(); this.page = 0; this.formErr = ''; this.msg = ''; this.mode = 'change'; },
+    startChange() { this.f = blank(); this.page = 0; this.step = 0; this.formErr = ''; this.msg = ''; this.mode = 'change'; },
+    next() { this.formErr = ''; if (this.canNext) { this.step = Math.min(this.step + 1, this.steps.length - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+    prev() { this.formErr = ''; if (this.step > 0) this.step--; else if (this.mode === 'change') this.mode = ''; },
+    icon,
     async run(action, body, done) {
       this.busy = true; this.formErr = ''; this.msg = '';
       try { this.apply(await tcall(action, body)); this.msg = done; window.scrollTo({ top: 0, behavior: 'smooth' }); return true; }
       catch (e) {
-        if (e.signedOut) { this.$router.replace({ path: '/login', query: { tab: 'tenant', note: e.code || 'signin' } }); return false; }
+        if (e.signedOut) { this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } }); return false; }
         this.formErr = e.message; if (e.status === 409) this.load();
         return false;
       } finally { this.busy = false; }
@@ -234,7 +287,7 @@ export default {
         u.file = null; u.preview = '';
         this.msg = 'Payment received. Our team will check it.';
       } catch (err) {
-        if (err.signedOut) return this.$router.replace({ path: '/login', query: { tab: 'tenant', note: err.code || 'signin' } });
+        if (err.signedOut) return this.$router.replace({ path: '/t/login', query: { note: err.code || 'signin' } });
         u.error = err.message;
       } finally { u.busy = false; }
     }
@@ -243,34 +296,7 @@ export default {
 </script>
 
 <style scoped>
-.cl-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
-.cl-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.cl-qr { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; justify-items: center; text-align: center; }
-.cl-qr-img { width: 220px; max-width: 80%; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
-.cl-qr-amt { font-size: 22px; font-weight: 700; color: var(--accent); }
-.cl-slip { display: grid; gap: 6px; justify-items: center; font-size: 13px; color: var(--mute); overflow-wrap: anywhere; }
-.cl-slip img { max-width: 160px; max-height: 220px; border-radius: 10px; border: 1px solid var(--line); }
-label.btn.disabled { opacity: .5; pointer-events: none; }
-.cl-steps { text-align: left; margin: 4px 0; padding-left: 20px; font-size: 14px; }
-.cl-amt { float: right; color: var(--accent); }
-.cl-bill { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
-.cl-bill > div { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; color: var(--mute); }
-.cl-bill-total { margin-top: 4px; padding-top: 8px !important; border-top: 1px dashed var(--line); color: var(--ink) !important; font-weight: 600; }
-.cl-bill-total b { color: var(--accent); }
-.cal-bar { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; }
-.cal-nav { border: 1px solid var(--line); background: #fff; border-radius: 10px; width: 36px; height: 36px; font-size: 20px; cursor: pointer; }
-.cal-nav:disabled { opacity: .4; cursor: default; }
-.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 10px; }
-.cal-dow { font-size: 11px; color: var(--mute); text-align: center; }
-.cal-day { aspect-ratio: 1; border: 1px solid var(--line); background: #fff; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }
-.cal-day.off { background: #f4f1ef; color: #b9b2ad; border-color: transparent; cursor: default; }
-.cal-day.on { background: var(--brand); border-color: var(--brand); color: #fff; }
-/* 2 Dec 2026: on a computer the days are short boxes (the page is a 560px column, see App.vue .tenant-page) */
-@media (min-width: 600px) { .cal-day { aspect-ratio: auto; height: 48px; } }
-.cl-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 10px; }
-.cl-slot { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font: inherit; cursor: pointer; }
-.cl-slot span { font-size: 12px; color: var(--mute); }
-.cl-slot.on { border-color: var(--brand); background: #fdece8; }
-.cl-slot:disabled { opacity: .5; cursor: default; }
-select, textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; margin-bottom: 10px; box-sizing: border-box; }
+.qr-steps { text-align: left; margin: 0; padding-left: 22px; font-size: 14.5px; display: grid; gap: 4px; width: 100%; }
+.upload.disabled { opacity: .5; pointer-events: none; }
+.choice > span:nth-child(2) { display: grid; gap: 2px; }
 </style>

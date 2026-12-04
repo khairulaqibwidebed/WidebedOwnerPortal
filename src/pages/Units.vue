@@ -1,37 +1,27 @@
 <template>
-  <div>
-    <div class="hero">
-      <h1>{{ greeting }}</h1>
-      <p>Tap a unit to see its check-ins, payments and maintenance.</p>
-      <div class="hero-stats" v-if="!loading && units.length">
-        <div class="hero-stat"><b>{{ units.length }}</b><span>{{ units.length === 1 ? 'Unit' : 'Units' }}</span></div>
-        <div class="hero-stat"><b>{{ properties }}</b><span>{{ properties === 1 ? 'Property' : 'Properties' }}</span></div>
-      </div>
-    </div>
-    <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
-      <div v-if="!units.length" class="empty">No units are linked to your account yet.</div>
-      <section v-for="g in groups" :key="g.key" class="pgroup">
-        <div class="pgroup-h">
-          <h2>{{ g.property }}<small>{{ g.units.length }} {{ g.units.length === 1 ? 'unit' : 'units' }}</small></h2>
-          <div class="addr" v-if="g.addr">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>
-            <span>{{ g.addr }}</span>
-          </div>
+  <div class="stack lg">
+    <div class="page-head"><h1 class="hi">My units</h1>
+      <p class="soft" v-if="units.length">{{ units.length }} {{ units.length === 1 ? 'unit' : 'units' }} in {{ groups.length }} {{ groups.length === 1 ? 'building' : 'buildings' }}. Tap one to see more.</p></div>
+    <Loader :loading="loading" :error="error" :count="2" :rows="3" photo @retry="load">
+      <div v-if="!units.length" class="card empty"><span class="bubble" v-html="icon('building')"></span><b>No units yet</b><span>No units are linked to your account yet. Please contact Widebed.</span></div>
+      <section v-for="g in groups" :key="g.key" class="stack">
+        <div class="glass-head">
+          <span class="bubble" v-html="icon('building', 24)"></span>
+          <div style="min-width: 0"><h2 style="font-size: 20px; font-weight: 800">{{ g.property || 'Building' }}</h2>
+            <p class="soft small" v-if="g.addr" style="display: flex; gap: 6px; align-items: center"><span v-html="icon('pin', 16)"></span>{{ g.addr }}</p></div>
         </div>
-        <div class="grid stagger units-grid">
-          <router-link v-for="u in g.units" :key="u.id" :to="`/units/${u.id}`" class="card ucard clickable">
-            <div class="ucard-top">
-              <div class="u-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-7h6v7"/></svg></div>
-              <div class="grow"><div class="unit-code">{{ u.code }}</div></div>
-              <span class="chip" :class="u.occupied ? 'green' : ''" v-if="u.occupied != null">{{ u.occupied ? 'Occupied' : 'Vacant' }}</span>
-              <span class="chev" aria-hidden="true">›</span>
+        <div class="grid-cards">
+          <router-link v-for="u in g.units" :key="u.id" :to="`/units/${u.id}`" class="card hov" style="overflow: hidden; display: grid; color: var(--ink)">
+            <PropertyPhoto :unit="u"><span class="tag" :class="u.occupied ? 'green' : ''" v-if="u.occupied != null">{{ u.occupied ? 'Guest staying' : 'Empty right now' }}</span></PropertyPhoto>
+            <div style="padding: 16px 18px 0"><b style="font-size: 19px">{{ u.code }}</b><div class="soft small">{{ u.details.type || u.property }}</div></div>
+            <div class="facts" style="padding: 12px 18px 0" v-if="facts(u).length"><span v-for="f in facts(u)" :key="f">{{ f }}</span></div>
+            <div style="padding: 8px 18px 0">
+              <div class="kv" v-if="u.feePct != null"><span>Service fee</span><span>{{ pct(u.feePct) }}</span></div>
+              <div class="kv" v-if="u.arrangement"><span>Rented as</span><span>{{ u.arrangement }}</span></div>
+              <div class="kv" v-if="u.owner_since"><span>Yours since</span><span>{{ dmy(u.owner_since) }}</span></div>
             </div>
-            <div class="ucard-body" v-if="tiles(u).length || u.feePct != null || u.owner_since">
-              <div class="tiles" v-if="tiles(u).length"><div class="tile" v-for="t in tiles(u)" :key="t.label"><b>{{ t.value }}</b><span>{{ t.label }}</span></div></div>
-              <div class="kv" v-if="u.feePct != null || u.owner_since">
-                <div class="row" v-if="u.feePct != null"><span>Service fee</span><span>{{ pct(u.feePct) }}</span></div>
-                <div class="row" v-if="u.owner_since"><span>Your ownership from</span><span>{{ dmy(u.owner_since) }}</span></div>
-              </div>
+            <div style="margin: 6px 18px 0; padding: 13px 0 16px; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; font-size: 14.5px">
+              <span v-html="icon('cal', 19)" style="color: var(--brand)"></span><span>{{ nextLine(u) }}</span><span v-html="icon('chev', 18)" style="margin-left: auto; color: var(--accent)"></span>
             </div>
           </router-link>
         </div>
@@ -41,34 +31,40 @@
 </template>
 <script>
 import Loader from '@/components/Loader.vue';
+import PropertyPhoto from '@/components/PropertyPhoto.vue';
 import { call } from '@/lib/api.js';
-import { dmy, pct, cleanAddress } from '@/lib/format.js';
+import { getOverview } from '@/lib/overview.js';
+import { icon } from '@/lib/icons.js';
+import { dmy, pct, cleanAddress, dayShort } from '@/lib/format.js';
+import { unitFacts } from '@/lib/units.js';
 export default {
-  components: { Loader },
-  data() { return { loading: true, error: '', units: [], profile: null, dmy, pct }; },
+  components: { Loader, PropertyPhoto },
+  data() { return { loading: true, error: '', units: [], stays: [], today: '' }; },
   computed: {
-    greeting() { const n = (this.profile?.name || '').split(/\s+/)[0]; return n ? `Welcome, ${n}` : 'Welcome'; },
-    properties() { return new Set(this.units.map(u => u.property)).size; },
-    // One heading per property (name + address shown once), its units underneath
+    // One heading per building (name + address shown once), its units underneath
     groups() {
       const m = new Map();
-      for (const u of this.units) { const addr = this.addr(u), key = u.property + '|' + addr; if (!m.has(key)) m.set(key, { key, property: u.property, addr, units: [] }); m.get(key).units.push(u); }
+      for (const u of this.units) { const addr = cleanAddress([u.propertyInfo.address, u.propertyInfo.city, u.propertyInfo.state]), key = u.property + '|' + addr; if (!m.has(key)) m.set(key, { key, property: u.property, addr, units: [] }); m.get(key).units.push(u); }
       return [...m.values()];
     }
   },
   mounted() { this.load(); },
   methods: {
-    addr: u => cleanAddress([u.propertyInfo.address, u.propertyInfo.city, u.propertyInfo.state]),
-    tiles(u) {
-      const d = u.details, out = [];
-      if (d.type) out.push({ value: d.type, label: '' });
-      if (d.bedrooms != null) out.push({ value: d.bedrooms, label: 'Bedrooms' });
-      if (d.bathrooms != null) out.push({ value: d.bathrooms, label: 'Bathrooms' });
-      if (d.sizeSqft) out.push({ value: d.sizeSqft, label: 'Sq ft' });
-      if (d.carParks != null) out.push({ value: d.carParks, label: 'Car parks' });
-      return out;
+    icon, dmy, pct, facts: unitFacts,
+    nextLine(u) {
+      const mine = this.stays.filter(s => s.unit === u.code);
+      const now = mine.find(s => s.arrival <= this.today && s.departure > this.today);
+      if (now) return now.nights >= 60 ? `Rented until ${dmy(now.departure)}` : `Guest leaves ${dayShort(now.departure, true)}`;
+      const next = mine.filter(s => s.arrival > this.today).sort((a, b) => a.arrival.localeCompare(b.arrival))[0];
+      return next ? `Next guest arrives ${dayShort(next.arrival)}` : 'No upcoming bookings yet';
     },
-    async load() { this.loading = true; this.error = ''; try { const r = await call('overview'); this.units = r.units; this.profile = r.profile; } catch (e) { this.error = e.message; } finally { this.loading = false; } }
+    async load() {
+      this.loading = true; this.error = '';
+      try {
+        const [o, st] = await Promise.all([getOverview(), call('stays').catch(() => null)]);
+        this.units = o.units; this.stays = st?.stays || []; this.today = st?.today || '';
+      } catch (e) { this.error = e.message; } finally { this.loading = false; }
+    }
   }
 };
 </script>

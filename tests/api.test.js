@@ -68,7 +68,7 @@ beforeEach(() => {
     'owners/oA/private/contact': { fullName: 'Owner A', email: 'owner.a@example.com', coOwners: [{ fullName: 'Co A', email: 'co.a@example.com' }] },
     'owners/oB/private/contact': { fullName: 'Owner B', email: 'owner.b@example.com' },
     'owners/oC/private/contact': { fullName: 'Off', email: 'stranger@example.com' },
-    'properties/p1': { name: 'Test Tower', info: { address: '1 Test Road', city: 'KL', ezeeAccount: 'SECRET' } },
+    'properties/p1': { name: 'Test Tower', info: { address: '1 Test Road', city: 'KL', ezeeAccount: 'SECRET' }, photoFileId: 'DRIVEPHOTO1' },
     'units/uA1': { ownerId: 'oA', propertyId: 'p1', unitCode: 'T-01', active: true, info: { bedrooms: 2, jmb: 'private-ish' } },
     'units/uB1': { ownerId: 'oB', propertyId: 'p1', unitCode: 'T-02', active: true, info: {} },
     'units/uA1/ownership/x1': { ownerId: 'oA', from: '2026-03-01' },
@@ -106,6 +106,11 @@ describe('an owner sees only their own data', () => {
     const r = (await call('tok-A', 'overview')).data;
     expect(r.units).toHaveLength(1); expect(r.units[0]).toMatchObject({ code: 'T-01', property: 'Test Tower', arrangement: 'Profit share', feePct: 0.4, owner_since: '2026-03-01' });
     expect(JSON.stringify(r)).not.toMatch(/SECRET|private-ish|T-02|Owner B/);
+  });
+  it('units: says the building has a photo, but never sends its Drive file ID (Dec 2026)', async () => {
+    const r = (await call('tok-A', 'overview')).data;
+    expect(r.units[0]).toMatchObject({ propertyId: 'p1', hasPhoto: true });
+    expect(JSON.stringify(r)).not.toMatch(/DRIVEPHOTO1/);
   });
   it('stays: dates and nights only, no cancelled, no duplicates of an eZee-keyed booking, nothing before ownership, nothing of others', async () => {
     const s = (await call('tok-A', 'stays')).data.stays;

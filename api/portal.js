@@ -132,7 +132,7 @@ export default async function handler(req, res) {
         const busy = new Set((st || []).filter(s => s.arrival <= today && s.departure > today).map(s => s.unit));
         return send(res, 200, { profile: { name: owner.name, email: user.email },
           units: rows.map(r => ({ id: r.id, code: r.code, property: r.property, propertyInfo: pick(r.info, ['address', 'city', 'state']),
-            details: pick(r.details, ['type', 'bedrooms', 'bathrooms', 'sizeSqft', 'carParks']), arrangement: r.arrangement, feePct: r.feePct, owner_since: r.from || '', occupied: st ? busy.has(r.code) : null })) });
+            details: pick(r.details, ['type', 'bedrooms', 'bathrooms', 'sizeSqft', 'carParks']), arrangement: r.arrangement, feePct: r.feePct, owner_since: r.from || '', occupied: st ? busy.has(r.code) : null, propertyId: r.propertyId, hasPhoto: !!r.photo })) });
       }
       case 'stays': return send(res, 200, { today: myDay(), stays: await staysCached(`${owner.ownerId}:${rows.map(r => r.id).join(',')}`, rows) });
       case 'bookingRequests': return send(res, 200, { requests: await myRequests(owner, rows) });

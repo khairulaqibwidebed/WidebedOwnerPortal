@@ -1,35 +1,42 @@
 <template>
-  <div>
-  <Loader :loading="loading" :error="error" @retry="load">
-    <template v-if="!unitId"><h1 class="page-h">Payments</h1>
-    <p class="page-sub">Your owner statements and payments. A month appears here once Widebed has paid it.</p></template>
-    <div v-if="!payments.length" class="empty">No payments yet.</div>
-    <UnitFilterBar v-if="!unitId" :units="codes" v-model="pick" />
-    <template v-for="g in groups" :key="g.month">
-      <div class="month-h">{{ monthName(g.month) }}<small>{{ g.items.length }} {{ g.items.length === 1 ? 'payment' : 'payments' }}</small><span class="month-total">Total <b>{{ rm(g.total) }}</b></span></div>
-      <div class="grid stagger paygrid"><div v-for="p in g.items" :key="p.id" class="card stripe green">
-        <div class="rtop"><div class="title">{{ p.unit }}</div><span class="chip green">Paid</span></div>
-        <div class="sub" style="margin:2px 0 8px">{{ p.property }}<template v-if="p.arrangement"> · {{ p.arrangement }}</template></div>
-        <div class="amount">{{ rm(p.amount) }}</div>
-        <div class="paymeta">
-          <div class="row" v-if="p.paidDate"><span>Date paid</span><span>{{ dmy(p.paidDate) }}</span></div>
-          <div class="row" v-if="p.ref"><span>Bank reference</span><span>{{ p.ref }}</span></div>
-        </div>
-        <div class="payact">
-          <button v-if="p.hasPdf" class="btn small" :class="{ 'is-busy': busy[p.id] === 'pdf' }" :disabled="busy[p.id]" @click="statement(p)">{{ busy[p.id] === 'pdf' ? 'Preparing…' : 'Owner statement (PDF)' }}</button>
-          <button class="btn small secondary" :class="{ 'is-busy': busy[p.id] === 'slip' }" :disabled="busy[p.id]" @click="slips(p)">{{ busy[p.id] === 'slip' ? 'Opening…' : 'Pay slip' }}</button>
-        </div>
-        <div v-if="p.files" class="attach">
-          <div v-if="!p.files.length" class="hint" style="margin:0">No pay slip file found.</div>
-          <button v-for="(f, n) in p.files" :key="f.id" class="achip" type="button" :title="f.name" @click="view = { items: p.files, start: n }">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12l-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg><span>{{ f.name }}</span>
-          </button>
-        </div>
-        <div v-if="p.err" class="err pop">{{ p.err }}</div>
-      </div></div>
-    </template>
-  </Loader>
-  <Transition name="sheet"><Viewer v-if="view" :items="view.items" :start="view.start" @close="view = null" /></Transition>
+  <!-- Payments: grouped by month, a Statement and a Pay slip button for each unit. On a unit page it shows that unit only. Logic unchanged. -->
+  <div class="stack lg">
+    <div v-if="!unitId" class="page-head"><h1 class="hi">Payments</h1><p class="soft">Money Widebed has paid to you. A month shows here once it is paid.</p></div>
+    <Loader :loading="loading" :error="error" @retry="load">
+      <div class="stack lg">
+        <section v-if="!unitId && payments.length" class="hero" style="padding: 22px 24px">
+          <p style="font-weight: 600">Paid to you in {{ year }} so far</p>
+          <div class="big num">{{ rm(yearTotal) }}</div>
+          <p style="font-size: 14px">{{ yearCount }} {{ yearCount === 1 ? 'payment' : 'payments' }}{{ lastPaid ? ` · last one on ${dmy(lastPaid)}` : '' }}</p>
+        </section>
+        <div v-if="!payments.length" class="card empty"><span class="bubble" v-html="icon('pay')"></span><b>No payments yet</b><span>A month shows here once Widebed has paid it.</span></div>
+        <UnitFilterBar v-if="!unitId" :units="codes" v-model="pick" />
+        <section v-for="g in groups" :key="g.month" class="card" style="overflow: hidden">
+          <div style="padding: 16px 18px; display: flex; align-items: center; gap: 12px; background: var(--tint-2)">
+            <span class="bubble sm green" v-html="icon('check', 20, 2.4)"></span>
+            <div><b style="font-size: 16.5px">{{ monthName(g.month) }}</b><div class="soft small">{{ g.items.length }} {{ g.items.length === 1 ? 'payment' : 'payments' }}{{ g.date ? ` · paid on ${dmy(g.date)}` : '' }}</div></div>
+            <b class="num" style="margin-left: auto; font-size: 19px">{{ rm(g.total) }}</b>
+          </div>
+          <div v-for="p in g.items" :key="p.id" class="pay-row">
+            <div style="display: flex; align-items: center; gap: 10px">
+              <div style="min-width: 0"><b>{{ p.unit }}</b><div class="soft small">{{ p.property }}<template v-if="p.arrangement"> · {{ p.arrangement }}</template></div></div>
+              <b class="num" style="margin-left: auto; font-size: 16px">{{ rm(p.amount) }}</b>
+            </div>
+            <div class="soft small" v-if="p.ref || p.paidDate">{{ p.paidDate ? `Paid ${dmy(p.paidDate)}` : '' }}{{ p.ref && p.paidDate ? ' · ' : '' }}{{ p.ref ? `Bank ref. ${p.ref}` : '' }}</div>
+            <div class="btn-row">
+              <button v-if="p.hasPdf" class="btn light sm" :class="{ 'is-busy': busy[p.id] === 'pdf' }" :disabled="busy[p.id]" @click="statement(p)"><span v-if="busy[p.id] !== 'pdf'" v-html="icon('doc', 17)"></span>{{ busy[p.id] === 'pdf' ? 'Preparing…' : 'Statement' }}</button>
+              <button class="btn line sm" :class="{ 'is-busy': busy[p.id] === 'slip' }" :disabled="busy[p.id]" @click="slips(p)"><span v-if="busy[p.id] !== 'slip'" v-html="icon('image', 17)"></span>{{ busy[p.id] === 'slip' ? 'Opening…' : 'Pay slip' }}</button>
+            </div>
+            <div v-if="p.files && p.files.length > 1" class="pills">
+              <button v-for="(f, n) in p.files" :key="f.id" class="pill sm" type="button" :title="f.name" @click="view = { items: p.files, start: n }">{{ f.name }}</button>
+            </div>
+            <p v-if="p.files && !p.files.length" class="soft small">No pay slip file found.</p>
+            <div v-if="p.err" class="err pop">{{ p.err }}</div>
+          </div>
+        </section>
+      </div>
+    </Loader>
+    <Teleport to="body"><Transition name="sheet"><Viewer v-if="view" :items="view.items" :start="view.start" @close="view = null" /></Transition></Teleport>
   </div>
 </template>
 <script>
@@ -37,6 +44,7 @@ import Loader from '@/components/Loader.vue';
 import UnitFilterBar from '@/components/UnitFilterBar.vue';
 import Viewer from '@/components/Viewer.vue';
 import { call, fileUrl } from '@/lib/api.js';
+import { icon } from '@/lib/icons.js';
 import { dmy, monthName, rm } from '@/lib/format.js';
 import { buildStatementPdf, loadPdfKit } from '@/lib/statement-pdf.js';
 export default {
@@ -46,10 +54,16 @@ export default {
   computed: {
     codes() { return [...new Set(this.payments.map(p => p.unit))].sort(); },
     shown() { return this.pick && this.codes.includes(this.pick) ? this.payments.filter(p => p.unit === this.pick) : this.payments; },
-    groups() { const m = new Map(); for (const p of this.shown) { if (!m.has(p.month)) m.set(p.month, []); m.get(p.month).push(p); } return [...m].map(([month, items]) => ({ month, items, total: items.reduce((s, p) => s + (+p.amount || 0), 0) })); }
+    groups() { const m = new Map(); for (const p of this.shown) { if (!m.has(p.month)) m.set(p.month, []); m.get(p.month).push(p); } return [...m].map(([month, items]) => ({ month, items, total: items.reduce((s, p) => s + (+p.amount || 0), 0), date: items.map(p => p.paidDate || '').sort().pop() })); },
+    year() { return new Date(Date.now() + 8 * 3600e3).getUTCFullYear(); },
+    thisYear() { return this.shown.filter(p => String(p.month).startsWith(String(this.year))); },
+    yearTotal() { return this.thisYear.reduce((s, p) => s + (+p.amount || 0), 0); },
+    yearCount() { return this.thisYear.length; },
+    lastPaid() { return this.shown.map(p => p.paidDate || '').sort().pop(); }
   },
   mounted() { this.load(); },
   methods: {
+    icon,
     async load() { this.loading = true; this.error = ''; try { this.payments = (await call('payments', { unitId: this.unitId })).payments; } catch (e) { this.error = e.message; } finally { this.loading = false; } },
     async statement(p) {
       p.err = ''; this.busy = { ...this.busy, [p.id]: 'pdf' };
@@ -67,10 +81,14 @@ export default {
       try {
         const { files } = await call('slips', { id: p.id });
         p.files = await Promise.all(files.map(async f => ({ ...f, url: await fileUrl('slip', p.id, f.id) })));
-        if (p.files.length === 1) this.view = { items: p.files, start: 0 };   // one slip: open it straight away
+        if (p.files.length) this.view = { items: p.files, start: 0 };   // open the first slip straight away
       } catch (e) { p.err = e.message; }
       finally { this.busy = { ...this.busy, [p.id]: '' }; }
     }
   }
 };
 </script>
+<style scoped>
+.pay-row { padding: 14px 18px 16px; display: grid; gap: 10px; border-top: 1px solid var(--line); }
+@media (min-width: 900px) { .btn-row { grid-template-columns: max-content max-content; } }
+</style>

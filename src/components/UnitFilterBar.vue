@@ -1,7 +1,8 @@
 <template>
+  <!-- One filter for every list: a row of pills for up to 5 units, a single dropdown for more -->
   <div v-if="units.length > 1" class="ufb">
-    <div v-if="units.length <= max" class="chips" ref="row">
-      <button v-for="c in ['', ...units]" :key="c" type="button" :class="{ on: modelValue === c }" :data-c="c" @click="$emit('update:modelValue', c)">{{ c || 'All units' }}</button>
+    <div v-if="units.length <= max" class="chips" ref="row" role="group" aria-label="Filter by unit">
+      <button v-for="c in ['', ...units]" :key="c" type="button" :class="{ on: modelValue === c }" :aria-pressed="modelValue === c" :data-c="c" @click="$emit('update:modelValue', c)">{{ c || 'All units' }}</button>
     </div>
     <div v-else class="pick" :class="{ filtered: !!modelValue }">
       <select :value="modelValue" aria-label="Filter by unit" @change="$emit('update:modelValue', $event.target.value)">
@@ -11,7 +12,6 @@
   </div>
 </template>
 <script>
-// One filter for every list: a row of pills for up to 5 units, a single dropdown for more.
 export default {
   props: { units: { type: Array, default: () => [] }, modelValue: { type: String, default: '' }, max: { type: Number, default: 5 } },
   emits: ['update:modelValue'],

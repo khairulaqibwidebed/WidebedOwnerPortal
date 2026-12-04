@@ -4,37 +4,43 @@
     <Transition name="bar"><div v-if="!online" class="bar offline">You're offline. Pages you already opened may be out of date.</div></Transition>
     <Transition name="bar"><div v-if="update" class="bar update">A new version is ready. <button class="link-btn" @click="reload">Reload</button></div></Transition>
     <div v-if="!configured" class="bar offline">This site is not connected to its Firebase project yet (VITE_FIREBASE_* settings are missing).</div>
-    <template v-if="inApp">
-      <header class="top">
-        <img src="/logo.png" alt="" class="logo" />
-        <div class="ttl">{{ $route.meta.title }}</div>
-        <div class="brand desk">PMS-Assist</div>
-        <nav class="topnav" ref="topnav">
-          <span class="nav-ind" :class="{ ready: ind.ready }" v-show="ind.show" :style="{ transform: `translateX(${ind.x}px)`, width: ind.w + 'px' }" aria-hidden="true"></span>
-          <router-link v-for="(t, i) in tabs" :key="t.to" :to="t.to" :title="t.label" :class="{ on: i === idx }"><span class="ico" v-html="t.icon"></span><span>{{ t.label }}</span></router-link>
-        </nav>
-      </header>
-      <main class="page"><router-view v-slot="{ Component }"><Transition :name="'route-' + dir" mode="out-in"><component :is="Component" /></Transition></router-view></main>
-      <nav class="tabbar" :style="{ '--i': idx }">
-        <span class="tab-ind" v-show="idx >= 0" aria-hidden="true"></span>
-        <router-link v-for="(t, i) in tabs" :key="t.to" :to="t.to" :class="{ on: i === idx }"><span class="ico" v-html="t.icon"></span><span>{{ t.short || t.label }}</span></router-link>
-      </nav>
+
+    <!-- Welcome animation right after signing in (once per visit); kept apart from the v-if chain below -->
+    <template v-if="welcome">
+      <WelcomeSplash v-if="welcome === 'owner'" :name="me.profile?.name || ''" :line="me.profile?.name ? 'Welcome back,' : 'Welcome back'" photo="/img/header.jpg" @done="welcome = ''" />
+      <WelcomeSplash v-else-if="welcome === 'tenant'" :name="tenantName" :line="tenantName ? 'Welcome home,' : 'Welcome home'" photo="/img/header.jpg" @done="welcome = ''" />
     </template>
-    <!-- 2 Dec 2026: Tenant pages (/t/...): My stay, Cleaning (Stage 2). Bills and Report a problem come later. -->
-    <template v-else-if="inTenant">
-      <header class="top">
-        <img src="/logo.png" alt="" class="logo" />
-        <div class="ttl">{{ $route.meta.title }}</div>
-        <div class="brand desk">PMS-Assist</div>
-        <nav class="topnav">
-          <router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span class="ico" v-html="t.icon"></span><span>{{ t.label }}</span></router-link>
+
+    <!-- Owner and tenant pages share one layout: bottom tabs on phones, an icon rail on half-screen windows, a side menu on desktops -->
+    <div v-if="inApp || inTenant" class="shell" :class="inTenant ? 'tenant' : 'owner'">
+      <aside class="sidenav">
+        <router-link :to="homePath" class="brand" aria-label="Widebed home"><img class="mark" src="/logo-mark.png" alt="" /><img class="word" src="/logo-wordmark.png" alt="Widebed · Happy home away from home" /></router-link>
+        <nav aria-label="Main">
+          <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span v-html="icon(t.icon)"></span><span>{{ t.label }}</span></router-link>
         </nav>
-      </header>
-      <main class="page tenant-page"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
-      <nav class="tabbar">
-        <router-link v-for="t in tenantTabs" :key="t.to" :to="t.to" :class="{ on: $route.path === t.to }"><span class="ico" v-html="t.icon"></span><span>{{ t.label }}</span></router-link>
+        <router-link :to="acctPath" class="me" :class="{ on: $route.path === acctPath }" title="My account"><span class="avatar" v-html="letter"></span><div><b>{{ whoName }}</b><span>{{ inTenant ? 'Tenant' : 'Owner' }}</span></div><span class="go" v-html="icon('chev', 16)"></span></router-link>
+      </aside>
+      <div class="main">
+        <div class="deco" aria-hidden="true"><img src="/img/header.jpg" alt="" /></div>
+        <div class="blob a" aria-hidden="true"></div><div class="blob b" aria-hidden="true"></div>
+        <!-- Phones: a header that stays on top (logo or Back, the page name, Updates, My account). Bigger screens: those buttons at the top right. -->
+        <header class="topbar">
+          <button v-if="deep" type="button" class="tb-back" aria-label="Back" @click="goBack"><span v-html="icon('chevl', 20)"></span></button>
+          <router-link v-else :to="homePath"><img src="/logo-mark.png" alt="Widebed home" class="logo" /></router-link>
+          <div class="tb-title">{{ $route.meta.title }}</div>
+          <div class="tb-right">
+            <router-link v-if="!inTenant" to="/updates" class="icon-link" aria-label="Updates"><span v-html="icon('bell', 20)"></span><span v-if="updates.fresh" class="dot"></span></router-link>
+            <router-link :to="acctPath" class="avatar" aria-label="My account" v-html="letter"></router-link>
+          </div>
+        </header>
+        <main class="page"><router-view v-slot="{ Component }"><Transition :name="'route-' + dir" mode="out-in"><component :is="Component" /></Transition></router-view></main>
+      </div>
+      <nav class="tabbar" aria-label="Main">
+        <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span class="ic" v-html="icon(t.icon, 23)"></span><span>{{ t.short || t.label }}</span></router-link>
       </nav>
-    </template>
+    </div>
+
+    <!-- Sign-in, account set-up and the terms page -->
     <main v-else class="page narrow"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
   </template>
 </template>
@@ -42,60 +48,83 @@
 <script>
 import { session } from '@/lib/session.js';
 import { configured } from '@/firebase.js';
+import { icon } from '@/lib/icons.js';
+import { me, getOverview, initials } from '@/lib/overview.js';
+import { updates } from '@/lib/updates.js';
+import { call } from '@/lib/api.js';
+import WelcomeSplash from '@/components/WelcomeSplash.vue';
+import { watchBand } from '@/lib/band.js';
+import { stay, getStay } from '@/lib/stay.js';
 
-const I = p => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+// The welcome animation plays once per visit (per browser tab), and never when the device asks for less motion
+function firstVisit(key) {
+  try {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, '1'); return true;
+  } catch { return false; }
+}
+
 export default {
+  components: { WelcomeSplash },
   data() {
-    return { configured, online: navigator.onLine, update: null, dir: 'fade', ind: { x: 0, w: 0, show: false, ready: false },
+    return { welcome: '', configured, online: navigator.onLine, update: null, dir: 'fade', me, updates,
       tenantTabs: [
-        { to: '/t/stay', label: 'My stay', icon: I('<path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-7h6v7"/>') },
-        { to: '/t/cleaning', label: 'Cleaning', icon: I('<path d="M4 20h16"/><path d="M7 20l2-9h6l2 9"/><path d="M12 11V3"/>') }
+        { to: '/t/stay', label: 'My stay', icon: 'home' },
+        { to: '/t/cleaning', label: 'Cleaning', icon: 'broom' },
+        { to: '/t/help', label: 'Help', icon: 'help' }
       ],
       tabs: [
-        { to: '/units', label: 'Property and Units', short: 'Units', icon: I('<path d="M3 21V8l9-5 9 5v13"/><path d="M9 21v-7h6v7"/>') },
-        { to: '/stays', label: 'Check-ins', short: 'Stays', icon: I('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>') },
-        { to: '/payments', label: 'Payments', icon: I('<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>') },
-        { to: '/maintenance', label: 'Maintenance', short: 'Repairs', icon: I('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-2.5z"/>') },
-        { to: '/profile', label: 'Profile', icon: I('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>') }
+        { to: '/home', label: 'Home', icon: 'home' },
+        { to: '/units', label: 'My units', short: 'Units', icon: 'building' },
+        { to: '/stays', label: 'Bookings', icon: 'cal' },
+        { to: '/payments', label: 'Payments', icon: 'pay' },
+        { to: '/maintenance', label: 'Repairs', icon: 'wrench' }
       ] };
   },
   computed: {
     ready() { return session.ready; },
-    inApp() { return !!session.user && session.verified && !this.$route.meta.gate && !this.$route.meta.tenant && !this.$route.meta.public; },
+    inApp() { return !!session.user && session.verified && !this.$route.meta.gate && !this.$route.meta.tenant && !this.$route.meta.public && !this.$route.meta.bare; },
     inTenant() { return !!this.$route.meta.tenant; },
-    // Which main tab the page belongs to (a unit or a repair counts as its tab), -1 for pages like Terms
-    idx() { const p = this.$route.path; return this.tabs.findIndex(t => p === t.to || p.startsWith(t.to + '/')); }
+    // Which main tab the page belongs to (a unit or a repair counts as its tab), -1 for pages like Updates or My account
+    // A unit or a repair: the phone header shows Back instead of the logo
+    tenantName() { return stay.s?.firstName || ''; },
+    tenantLetter() { const n = stay.s?.firstName || ''; return n ? n[0].toUpperCase() : ''; },
+    deep() { return !this.inTenant && this.$route.path.split('/').filter(Boolean).length > 1; },
+    // The same layout for owners and tenants; only the menu, home page and account page differ
+    navTabs() { return this.inTenant ? this.tenantTabs : this.tabs; },
+    homePath() { return this.inTenant ? '/t/stay' : '/home'; },
+    acctPath() { return this.inTenant ? '/t/account' : '/profile'; },
+    whoName() { return this.inTenant ? (this.tenantName || 'My account') : (me.profile?.name || 'My account'); },
+    letter() { return this.inTenant ? (this.tenantLetter || icon('user', 18)) : initials(me.profile?.name); },
+    idx() { const p = this.$route.path; return this.navTabs.findIndex(t => p === t.to || p.startsWith(t.to + '/')); }
   },
   watch: {
     // Going deeper (a unit, a repair) slides in from the right; coming back slides from the left; tab to tab just fades
     $route(to, from) { const d = r => r.path.split('/').filter(Boolean).length; this.dir = d(to) > d(from) ? 'push' : d(to) < d(from) ? 'pop' : 'fade'; },
-    idx() { this.$nextTick(this.placeInd); },
-    inApp() { this.$nextTick(this.placeInd); }
+    // Name for the avatar and side menu
+    inApp: { immediate: true, handler(v) {
+      if (v && !me.profile) getOverview().catch(() => {});
+      // Load the other lists in the background, so the next page opens straight away (lib/api.js keeps them 60 seconds)
+      if (v) setTimeout(() => ['stays', 'payments', 'tickets', 'bookingRequests'].forEach(a => call(a).catch(() => {})), 300);
+      if (v && firstVisit('wb-welcomed')) this.welcome = 'owner';
+    } },
+    inTenant: { immediate: true, handler(v) {
+      if (v && !stay.s) getStay().catch(() => {});
+      if (v && firstVisit('wb-welcomed-t')) this.welcome = 'tenant';
+    } }
   },
   mounted() {
     window.addEventListener('online', () => (this.online = true));
     window.addEventListener('offline', () => (this.online = false));
     window.addEventListener('wb-update', e => (this.update = e.detail));
-    window.addEventListener('resize', this.placeInd, { passive: true });
-    document.fonts?.ready.then(() => this.placeInd());
-    this.$nextTick(this.placeInd);
+    this.unwatchBand = watchBand(document.getElementById('app') || document.body);
   },
-  unmounted() { window.removeEventListener('resize', this.placeInd); },
+  unmounted() { this.unwatchBand?.(); },
   methods: {
-    reload() { this.update?.postMessage('skipWaiting'); },
-    // Desktop menu: the soft highlight glides to the tab you open
-    placeInd() {
-      const a = this.$refs.topnav?.querySelectorAll('a')[this.idx];
-      if (!a || !a.offsetWidth) { this.ind = { ...this.ind, show: false }; return; }
-      const first = !this.ind.show;
-      this.ind = { x: a.offsetLeft, w: a.offsetWidth, show: true, ready: !first && this.ind.ready };
-      if (first) requestAnimationFrame(() => requestAnimationFrame(() => { this.ind.ready = true; }));
-    }
+    icon, initials,
+    // Back from a unit or a repair: the previous page if there is one, else the list it belongs to
+    goBack() { if (window.history.state?.back) this.$router.back(); else this.$router.push('/' + this.$route.path.split('/')[1]); },
+    reload() { this.update?.postMessage('skipWaiting'); }
   }
 };
 </script>
-
-<style>
-/* 2 Dec 2026: tenant pages are one centred column on a computer (like a phone), so the cards, calendar and buttons line up */
-.page.tenant-page { max-width: 560px; }
-</style>

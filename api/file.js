@@ -1,4 +1,5 @@
-// GET /api/file?k=slip|ticket&id=<statement or ticket id>&f=<Drive file id>&t=<portal ID token>
+// GET /api/file?k=slip|ticket|property&id=<statement, ticket or property id>&f=<Drive file id>&t=<portal ID token>
+// property (Dec 2026): the building's photo, only for a property where this owner has a unit, and only the file the PMS set for it.
 // Streams ONE photo, video or pay slip to the signed-in owner, after checking that the file sits in the Drive folder of
 // a paid statement / visible ticket of THIS owner's units. Supports Range requests so videos play on phones.
 // (The token travels in the address because <img>, <video> and downloads cannot send headers; it is a short-lived
@@ -21,15 +22,19 @@ export default async function handler(req, res) {
     let folder = '';
     if (kind === 'ticket') folder = (await ticketOf(rows, id)).driveFolderId || '';
     else if (kind === 'slip') { const { s } = await statementOf(rows, id); folder = (await payslipFolder(tok, s.id, s.unitCode, s.month)) || ''; }
-    else throw new HttpError(400, 'Bad request.');
-    const meta = await fileMeta(tok, f);
-    if (!folder || !(meta.parents || []).includes(folder)) throw new HttpError(404, 'Not found.');
+    else if (kind !== 'property') throw new HttpError(400, 'Bad request.');
+    // property: the browser never knows the Drive file ID (it sends f=photo); the server uses the one the PMS set
+    const file = kind === 'property' ? (rows.find(r => r.propertyId === id && r.photo)?.photo || '') : f;
+    if (kind === 'property' && !/^[A-Za-z0-9_-]{1,80}$/.test(file)) throw new HttpError(404, 'Not found.');
+    const meta = await fileMeta(tok, file);
+    if (kind === 'property') { if (!/^image\//.test(meta.mimeType || '')) throw new HttpError(404, 'Not found.'); }
+    else if (!folder || !(meta.parents || []).includes(folder)) throw new HttpError(404, 'Not found.');
     if (kind === 'ticket' && !/^(image|video)\//.test(meta.mimeType)) throw new HttpError(404, 'Not found.');
-    const r = await dg(`${DRIVE_API}/files/${f}?alt=media&supportsAllDrives=true`, tok, { headers: { 'Accept-Encoding': 'identity', ...(req.headers.range ? { Range: req.headers.range } : {}) } });
+    const r = await dg(`${DRIVE_API}/files/${file}?alt=media&supportsAllDrives=true`, tok, { headers: { 'Accept-Encoding': 'identity', ...(req.headers.range ? { Range: req.headers.range } : {}) } });
     res.status(r.status);
     res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
     res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(meta.name || 'file')}`);
-    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Cache-Control', kind === 'property' ? 'private, max-age=3600' : 'private, max-age=300');
     res.setHeader('Accept-Ranges', 'bytes');
     for (const h of ['content-length', 'content-range']) if (r.headers.get(h)) res.setHeader(h, r.headers.get(h));
     for await (const chunk of r.body) res.write(chunk);
