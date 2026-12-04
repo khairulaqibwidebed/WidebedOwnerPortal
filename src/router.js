@@ -93,20 +93,26 @@ router.beforeEach(async to => {
   if (to.meta.gate) return '/home';
   return true;
 });
-// View Transitions: the browser keeps a picture of the old page, the router swaps the page, and once the new one is drawn
-// (and scrolled) the two crossfade. If drawing takes longer than 600 ms the crossfade starts anyway.
+// View Transitions: the browser keeps a picture of the old page, the router swaps the page, and once Vue has put the new one
+// in place (and scrolled) the two crossfade. If that takes longer than 400 ms the crossfade starts anyway.
+// Dec 2026 fix: the new page is handed over after Vue's update and one task, never after requestAnimationFrame: the browser
+// pauses frames while a transition waits, so a frame wait always ran into the old 600 ms timeout and every tap froze.
+// A hidden tab skips the transition (the browser would not take the picture), and if the picture is not taken within
+// 300 ms the page changes without it, so a page change can never get stuck.
 let drawn = null;
 if (hasVT) {
   router.beforeResolve((to, from) => {
-    if (!from.matched.length || to.path === from.path) return;
+    if (!from.matched.length || to.path === from.path || document.visibilityState !== 'visible') return;
     return new Promise(go => {
       const html = document.documentElement;
       html.dataset.nav = depth(to) > depth(from) ? 'push' : depth(to) < depth(from) ? 'pop' : 'fade';
-      const vt = document.startViewTransition(() => new Promise(done => { drawn = done; go(); setTimeout(done, 600); }));
-      vt.finished.finally(() => { if (html.dataset.nav) delete html.dataset.nav; });
-      vt.ready.catch(() => {});
+      let started = false, vt;
+      const late = setTimeout(() => { if (!started) { vt?.skipTransition(); go(); } }, 300);
+      vt = document.startViewTransition(() => new Promise(done => { started = true; clearTimeout(late); drawn = done; go(); setTimeout(done, 400); }));
+      vt.finished.catch(() => {}).finally(() => { if (html.dataset.nav) delete html.dataset.nav; });
+      vt.ready.catch(() => {}); vt.updateCallbackDone?.catch(() => {});
     });
   });
-  router.afterEach(() => { const d = drawn; drawn = null; if (d) nextTick(() => requestAnimationFrame(() => d())); });
+  router.afterEach(() => { const d = drawn; drawn = null; if (d) nextTick(() => setTimeout(d, 0)); });
 }
 export default router;

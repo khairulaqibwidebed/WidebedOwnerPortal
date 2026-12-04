@@ -9,7 +9,7 @@
       <button v-if="items.length > 1" class="vw-nav l" aria-label="Previous" @click="i = (i + items.length - 1) % items.length">‹</button>
       <video v-if="kind === 'video'" :key="cur.url" :src="cur.url" controls autoplay playsinline></video>
       <iframe v-else-if="kind === 'pdf'" :key="cur.url" :src="cur.url" title="Document"></iframe>
-      <img v-else :key="cur.url" :src="cur.url" :alt="cur.name" />
+      <img v-else v-img-load :key="cur.url" :src="cur.url" :alt="cur.name" />
       <button v-if="items.length > 1" class="vw-nav r" aria-label="Next" @click="i = (i + 1) % items.length">›</button>
     </div>
   </div>

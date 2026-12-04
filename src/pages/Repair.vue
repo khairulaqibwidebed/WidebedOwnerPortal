@@ -21,7 +21,7 @@
           <div v-else class="media">
             <button v-for="(f, n) in files" :key="f.id" class="thumb" type="button" :aria-label="'Open ' + f.name" @click="view = { items: files, start: n }">
               <video v-if="f.mimeType.startsWith('video/')" :src="f.url + '#t=0.1'" preload="metadata" muted playsinline></video>
-              <img v-else :src="f.url" :alt="f.name" loading="lazy" />
+              <img v-else v-img-load :src="f.url" :alt="f.name" loading="lazy" />
               <span v-if="f.mimeType.startsWith('video/')" class="play">▶</span>
               <span v-if="f.at" class="stamp">{{ dateTime(f.at) }}</span>
             </button>

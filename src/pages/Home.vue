@@ -2,7 +2,7 @@
   <!-- Owner home (Dec 2026 redesign): what was paid, four shortcuts and what is happening now. Uses only data the portal already had. -->
   <div class="stack lg">
     <div class="page-head" style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap">
-      <div><p class="soft">{{ hello }},</p><h1 class="hi">{{ name }}</h1><LiveMark v-if="!loading" style="margin-top: 6px" /></div>
+      <div><p class="soft">{{ hello }},</p><h1 class="hi">{{ name }}</h1><LiveMark v-if="!loading" style="margin-top: 8px" /></div>
       <router-link :to="{ path: '/stays', query: { book: 1 } }" class="btn wide-only"><span v-html="icon('plus', 20)"></span>Book my own unit</router-link>
     </div>
     <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
