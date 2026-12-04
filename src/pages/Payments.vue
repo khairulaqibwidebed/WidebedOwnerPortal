@@ -11,7 +11,7 @@
         </section>
         <div v-if="!payments.length" class="card empty"><span class="bubble" v-html="icon('pay')"></span><b>No payments yet</b><span>A month shows here once Widebed has paid it.</span></div>
         <UnitFilterBar v-if="!unitId" :units="codes" v-model="pick" />
-        <section v-for="g in groups" :key="g.month" class="card" style="overflow: hidden">
+        <section v-for="g in groups" :key="g.month + pick" class="card" style="overflow: hidden">
           <div style="padding: 16px 18px; display: flex; align-items: center; gap: 12px; background: var(--tint-2)">
             <span class="bubble sm green" v-html="icon('check', 20, 2.4)"></span>
             <div><b style="font-size: 16.5px">{{ monthName(g.month) }}</b><div class="soft small">{{ g.items.length }} {{ g.items.length === 1 ? 'payment' : 'payments' }}{{ g.date ? ` · paid on ${dmy(g.date)}` : '' }}</div></div>
@@ -40,6 +40,7 @@
   </div>
 </template>
 <script>
+import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import UnitFilterBar from '@/components/UnitFilterBar.vue';
 import Viewer from '@/components/Viewer.vue';
@@ -61,10 +62,12 @@ export default {
     yearCount() { return this.thisYear.length; },
     lastPaid() { return this.shown.map(p => p.paidDate || '').sort().pop(); }
   },
-  mounted() { this.load(); },
+  mounted() {
+    this.$watch(() => live.v, () => this.load(true));   // live data: redraw quietly when the PMS changed (lib/live.js)
+    this.load(); },
   methods: {
     icon,
-    async load() { this.loading = true; this.error = ''; try { this.payments = (await call('payments', { unitId: this.unitId })).payments; } catch (e) { this.error = e.message; } finally { this.loading = false; } },
+    async load(quiet = false) { if (!quiet) this.loading = true; this.error = ''; try { this.payments = (await call('payments', { unitId: this.unitId })).payments; } catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; } },
     async statement(p) {
       p.err = ''; this.busy = { ...this.busy, [p.id]: 'pdf' };
       try {

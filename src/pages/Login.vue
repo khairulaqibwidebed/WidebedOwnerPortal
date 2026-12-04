@@ -34,6 +34,7 @@ import { friendlyAuthError } from '@/lib/format.js';
 import { guardAttempt } from '@/lib/login-guard.js';
 import { tenantLogin } from '@/lib/tenant.js';
 import { clearStay } from '@/lib/stay.js';
+import { markSignedIn } from '@/lib/session.js';
 import { icon } from '@/lib/icons.js';
 import PasswordInput from '@/components/PasswordInput.vue';
 import AuthPage from '@/components/AuthPage.vue';
@@ -58,11 +59,12 @@ export default {
           const g = await guardAttempt(this.id, this.password);
           if (g.ok === false) { this.error = g.code === 'auth/invalid-credential' ? tries(g.error, g.left) : g.error; return; }
           await signInWithEmailAndPassword(auth, this.id, this.password);
+          markSignedIn('owner');
           this.$router.replace('/home');
         } else {
           // A tenant typed a booking no. here by mistake: sign them in all the same
           await tenantLogin(this.id, this.password);
-          clearStay();
+          clearStay(); markSignedIn('tenant');
           this.$router.replace('/t/stay');
         }
       } catch (e) {

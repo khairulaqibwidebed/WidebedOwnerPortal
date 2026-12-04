@@ -114,7 +114,7 @@ export default async function handler(req, res) {
     if (req.method !== 'POST') throw new HttpError(405, 'POST only.');
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     const user = await caller(req);
-    const owner = await ownerOf(user);
+    const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     if (b.action === 'terms' || b.action === 'acceptTerms') {
       const path = `ownerLinks/${user.uid}`;
       if (b.action === 'acceptTerms') await setDoc(portal(), path, { termsVersion: TERMS_VERSION, termsAcceptedAt: new Date().toISOString() });
@@ -128,9 +128,13 @@ export default async function handler(req, res) {
     switch (b.action) {
       case 'overview': {
         // Occupied today? From the same bookings as the Check-ins page (Widebed and eZee); a stay counts from check-in day up to, not including, check-out day
-        const today = myDay(), st = await staysCached(`${owner.ownerId}:${rows.map(r => r.id).join(',')}`, rows).catch(() => null);
+        // Dec 2026 (speed): the terms answer comes with it, so the first screen needs one request instead of two
+        const today = myDay();
+        const [st, link] = await Promise.all([staysCached(`${owner.ownerId}:${rows.map(r => r.id).join(',')}`, rows).catch(() => null),
+          getDoc(portal(), `ownerLinks/${user.uid}`).catch(() => undefined)]);
         const busy = new Set((st || []).filter(s => s.arrival <= today && s.departure > today).map(s => s.unit));
-        return send(res, 200, { profile: { name: owner.name, email: user.email },
+        const terms = link === undefined ? null : { version: TERMS_VERSION, accepted: link?.termsVersion === TERMS_VERSION, acceptedAt: link?.termsAcceptedAt || '' };
+        return send(res, 200, { profile: { name: owner.name, email: user.email }, terms,
           units: rows.map(r => ({ id: r.id, code: r.code, property: r.property, propertyInfo: pick(r.info, ['address', 'city', 'state']),
             details: pick(r.details, ['type', 'bedrooms', 'bathrooms', 'sizeSqft', 'carParks']), arrangement: r.arrangement, feePct: r.feePct, owner_since: r.from || '', occupied: st ? busy.has(r.code) : null, propertyId: r.propertyId, hasPhoto: !!r.photo })) });
       }

@@ -26,7 +26,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import AuthPage from '@/components/AuthPage.vue';
 import { auth } from '@/firebase.js';
 import { clearCalls, call } from '@/lib/api.js';
-import { session } from '@/lib/session.js';
+import { session, keepTerms } from '@/lib/session.js';
 import { DISPUTE_DAYS } from '@/lib/legal.js';
 import { clearOverview } from '@/lib/overview.js';
 import { icon } from '@/lib/icons.js';
@@ -52,7 +52,7 @@ export default {
     async accept() {
       if (!this.agree) return;
       this.busy = true; this.error = '';
-      try { const r = await call('acceptTerms'); session.terms = r.terms; this.$router.replace('/home'); }
+      try { const r = await call('acceptTerms'); keepTerms(r.terms); this.$router.replace('/home'); }
       catch (e) { this.error = e.message; } finally { this.busy = false; }
     },
     async out() { this.leaving = true; try { clearCalls(); await signOut(auth); session.terms = null; clearOverview(); this.ask = false; this.$router.replace('/login'); } finally { this.leaving = false; } }

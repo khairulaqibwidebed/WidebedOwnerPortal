@@ -1,5 +1,5 @@
 <template>
-  <div class="sw" :class="{ moving, bleed: !disabled }" :style="fill ? { minHeight: fill + 'px', marginBottom: -pull + 'px' } : null" v-bind="disabled ? {} : handlers">
+  <div class="sw" :class="{ moving, bleed: !disabled }" :style="fill ? { minHeight: fill + 'px' } : null" v-bind="disabled ? {} : handlers">
     <div class="sw-track" :class="{ anim: moving && !dragging }" :style="trackStyle">
       <div v-for="(id, i) in ids" :key="id" class="sw-p" :class="{ on: i === idx, far: moving && (i < lo || i > hi) }" :inert="i !== idx || undefined">
         <slot :name="id" />
@@ -37,8 +37,8 @@ export default {
       const el = this.$el; if (!el || !el.getBoundingClientRect || this.disabled || innerWidth >= 800) { this.fill = 0; return; }
       const pad = parseFloat(getComputedStyle(el.parentElement?.closest('.page') || document.body).paddingBottom) || 0;
       const top = el.getBoundingClientRect().top + scrollY;
-      const bar = document.querySelector('.tabbar')?.offsetHeight || 0, pull = Math.max(0, pad - bar);   // run down to the bar, without making the page scroll
-      this.pull = pull; this.fill = Math.max(0, Math.round(innerHeight - top - pad + pull));
+      // fill down to the page's bottom space (above the tab bar). No negative margin: it pulled the next line (e.g. "Guest names are kept private") up over the cards
+      this.pull = 0; this.fill = Math.max(0, Math.round(innerHeight - top - pad));
     },
     reduced() { return matchMedia('(prefers-reduced-motion: reduce)').matches; },
     settle() { clearTimeout(this.tm); this.tm = setTimeout(() => { this.moving = false; this.pos = this.idx; this.dx = 0; }, 360); },

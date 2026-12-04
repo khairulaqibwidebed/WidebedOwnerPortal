@@ -1,6 +1,6 @@
 <template>
   <div class="legal">
-    <div class="seg" style="--n:2" :style="{ '--i': tab === 'terms' ? 0 : 1 }">
+    <div class="seg slide" style="--n:2" :style="{ '--i': tab === 'terms' ? 0 : 1 }">
       <button type="button" :class="{ on: tab === 'terms' }" @click="tab = 'terms'">{{ ms ? 'Terma Penggunaan' : 'Terms of Use' }}</button>
       <button type="button" :class="{ on: tab === 'privacy' }" @click="tab = 'privacy'">{{ ms ? 'Notis Privasi' : 'Privacy Notice' }}</button>
     </div>

@@ -33,6 +33,7 @@
 <script>
 import { clearCalls } from '@/lib/api.js';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, signOut } from 'firebase/auth';
+import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
@@ -51,10 +52,12 @@ export default {
     mismatch() { return !!this.n2 && this.n1 !== this.n2; }
   },
   data() { return { loading: true, error: '', profile: { name: '', email: '' }, cur: '', n1: '', n2: '', busy: false, pwErr: '', pwOk: false, ask: false, leaving: false }; },
-  mounted() { this.load(); },
+  mounted() {
+    this.$watch(() => live.v, () => this.load(true));   // live data: redraw quietly when the PMS changed (lib/live.js)
+    this.load(); },
   methods: {
     icon, initials,
-    async load() { this.loading = true; this.error = ''; try { this.profile = (await getOverview()).profile; } catch (e) { this.error = e.message; } finally { this.loading = false; } },
+    async load(quiet = false) { if (!quiet) this.loading = true; this.error = ''; try { this.profile = (await getOverview()).profile; } catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; } },
     async change() {
       this.pwErr = ''; this.pwOk = false;
       if (!this.cur) return (this.pwErr = 'Type your current password.');

@@ -13,7 +13,7 @@
 //   PMS_ADMIN_JSON           service account key of widebed-pmsdashboard (READ only in practice; use a role of
 //                            Cloud Datastore Viewer if you can)
 //   Drive (same names as the PMS uses): DRIVE_SCRIPT_URL + DRIVE_SCRIPT_KEY, or GOOGLE_SERVICE_ACCOUNT_JSON + DRIVE_ROOT_FOLDER_ID
-import { createSign } from 'node:crypto';
+import { createSign, createVerify } from 'node:crypto';
 
 export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 export const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
@@ -140,10 +140,54 @@ export async function commit(key, writes) {
 }
 
 // ---------- Who is calling (portal login) ----------
+// Dec 2026 (speed): the ID token's signature is checked here with Google's public keys (kept as long as Google allows), so
+// a request no longer waits for Google before reading anything. Google's account lookup still runs (it catches a switched-off
+// account), but alongside the owner's own reads, and at most once every 5 minutes per account on this server. Every caller
+// must wait for `user.check` before answering. Anything the local check cannot confirm goes the old way: Google's lookup first.
+const certs = { exp: 0, keys: null };
+async function googleCerts() {
+  if (certs.keys && Date.now() < certs.exp) return certs.keys;
+  const r = await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
+  if (!r.ok) throw new Error('certs');
+  const age = Number(/max-age=(\d+)/.exec(r.headers.get('cache-control') || '')?.[1]) || 3600;
+  certs.keys = await r.json(); certs.exp = Date.now() + age * 1000;
+  return certs.keys;
+}
+// The portal's Firebase project (the one owners sign in to) is the project of the portal's service account
+function portalProject() { try { return JSON.parse(process.env.PORTAL_ADMIN_JSON || '{}').project_id || ''; } catch { return ''; } }
+async function verifyLocally(idToken) {
+  const parts = String(idToken).split('.');
+  if (parts.length !== 3) return null;
+  const dec = s => JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
+  let head, c;
+  try { head = dec(parts[0]); c = dec(parts[1]); } catch { return null; }
+  const pid = portalProject(), now = Date.now() / 1000;
+  if (head.alg !== 'RS256' || !pid || c.aud !== pid || c.iss !== `https://securetoken.google.com/${pid}` || !c.sub || !(c.exp > now) || !(c.iat < now + 300)) return null;
+  const cert = (await googleCerts())[head.kid];
+  if (!cert) return null;
+  const ok = createVerify('RSA-SHA256').update(`${parts[0]}.${parts[1]}`).verify(cert, parts[2], 'base64url');
+  return ok ? { uid: c.sub, email: lower(c.email), verified: c.email_verified === true } : null;
+}
+const looked = new Map();   // uid -> { at, ok } from Google's account lookup
 export async function caller(req, tokenOverride = '') {
   const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
   const idToken = tokenOverride || m?.[1];
   if (!idToken) throw new HttpError(401, 'Sign in again.');
+  let fast = null;
+  try { fast = await verifyLocally(idToken); } catch { fast = null; }
+  // An unverified email in the token may be out of date (they just clicked the link): ask Google, as before
+  if (fast?.verified) {
+    const hit = looked.get(fast.uid);
+    if (hit && Date.now() - hit.at < 5 * 60000) return { ...fast, check: Promise.resolve() };
+    const check = lookup(idToken).then(u => { if (u.uid !== fast.uid) throw new HttpError(401, 'Sign in again.'); looked.set(fast.uid, { at: Date.now() }); });
+    check.catch(() => {});   // the caller awaits it; this only stops an "unhandled" warning if the request fails earlier
+    return { ...fast, check };
+  }
+  const u = await lookup(idToken);
+  looked.set(u.uid, { at: Date.now() });
+  return { ...u, check: Promise.resolve() };
+}
+async function lookup(idToken) {
   const apiKey = process.env.PORTAL_FIREBASE_API_KEY;
   if (!apiKey) throw new HttpError(500, 'PORTAL_FIREBASE_API_KEY is not set on the server.');
   const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`, { method: 'POST',
@@ -209,6 +253,7 @@ export async function ownerOf(user) {
   }
   if (!found) {
     found = await matchEmail(user.email);
+    await user.check;   // never write or remove a link before Google has confirmed the account (it runs alongside, see caller)
     if (found) await setDoc(portal(), `ownerLinks/${user.uid}`, { ownerId: found.ownerId, email: user.email });
     else {
       await deleteDoc(portal(), `ownerLinks/${user.uid}`).catch(() => {});

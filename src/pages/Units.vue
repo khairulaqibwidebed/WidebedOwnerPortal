@@ -30,6 +30,7 @@
   </div>
 </template>
 <script>
+import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import PropertyPhoto from '@/components/PropertyPhoto.vue';
 import { call } from '@/lib/api.js';
@@ -48,7 +49,9 @@ export default {
       return [...m.values()];
     }
   },
-  mounted() { this.load(); },
+  mounted() {
+    this.$watch(() => live.v, () => this.load(true));   // live data: redraw quietly when the PMS changed (lib/live.js)
+    this.load(); },
   methods: {
     icon, dmy, pct, facts: unitFacts,
     nextLine(u) {
@@ -58,12 +61,12 @@ export default {
       const next = mine.filter(s => s.arrival > this.today).sort((a, b) => a.arrival.localeCompare(b.arrival))[0];
       return next ? `Next guest arrives ${dayShort(next.arrival)}` : 'No upcoming bookings yet';
     },
-    async load() {
-      this.loading = true; this.error = '';
+    async load(quiet = false) {
+      if (!quiet) this.loading = true; this.error = '';
       try {
         const [o, st] = await Promise.all([getOverview(), call('stays').catch(() => null)]);
         this.units = o.units; this.stays = st?.stays || []; this.today = st?.today || '';
-      } catch (e) { this.error = e.message; } finally { this.loading = false; }
+      } catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; }
     }
   }
 };

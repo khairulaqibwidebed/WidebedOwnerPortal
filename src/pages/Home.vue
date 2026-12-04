@@ -20,7 +20,7 @@
             <p style="font-size: 14px">A month appears once Widebed has paid it.</p>
           </section>
           <div class="tiles" :class="{ four: true }">
-            <router-link v-for="t in tiles" :key="t.to" :to="t.to" class="card tile"><span class="bubble" v-html="icon(t.icon)"></span><div><b>{{ t.title }}</b><span class="soft">{{ t.sub }}</span></div></router-link>
+            <router-link v-for="t in tiles" :key="t.to" :to="t.to" class="card tile"><span class="bubble" v-html="icon(t.icon)"></span><div><b>{{ t.title }}</b><span class="soft">{{ t.sub }}</span><span class="soft" v-if="t.sub2">{{ t.sub2 }}</span></div></router-link>
           </div>
         </div>
         <div class="home-bottom">
@@ -42,6 +42,7 @@
 </template>
 
 <script>
+import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import { call } from '@/lib/api.js';
 import { getOverview } from '@/lib/overview.js';
@@ -67,8 +68,8 @@ export default {
     tiles() {
       const n = this.units.length, guests = this.units.filter(u => u.occupied).length, next = this.upcoming[0];
       return [
-        { to: '/units', icon: 'building', title: 'My units', sub: `${n} ${n === 1 ? 'unit' : 'units'}${guests ? ` · ${guests} with guests` : ''}` },
-        { to: '/stays', icon: 'cal', title: 'Bookings', sub: next ? `Next guest arrives ${dayShort(next.arrival)}` : 'No new bookings yet' },
+        { to: '/units', icon: 'building', title: 'My units', sub: `${n} ${n === 1 ? 'unit' : 'units'}`, sub2: guests ? `${guests} with ${guests === 1 ? 'a guest' : 'guests'}` : '' },
+        { to: '/stays', icon: 'cal', title: 'Bookings', sub: next ? 'Next guest arrives' : 'No new bookings yet', sub2: next ? dayShort(next.arrival, true) : '' },
         { to: '/payments', icon: 'pay', title: 'Payments', sub: this.paid ? `${monthName(this.paid.month)} is paid` : 'No payments yet' },
         { to: '/maintenance', icon: 'wrench', title: 'Repairs', sub: this.open.length ? `${this.open.length} being looked after` : 'Nothing to fix' }
       ];
@@ -83,18 +84,20 @@ export default {
       return out.slice(0, 5);
     }
   },
-  mounted() { this.load(); },
+  mounted() {
+    this.$watch(() => live.v, () => this.load(true));   // live data: redraw quietly when the PMS changed (lib/live.js)
+    this.load(); },
   methods: {
     icon, rm, monthName, dayShort,
-    async load() {
-      this.loading = true; this.error = '';
+    async load(quiet = false) {
+      if (!quiet) this.loading = true; this.error = '';
       try {
         const [o, st, pa, tk, rq] = await Promise.all([getOverview(), ok(call('stays')), ok(call('payments')), ok(call('tickets')), ok(call('bookingRequests'))]);
         this.profile = o.profile; this.units = o.units;
         this.stays = st?.stays || []; this.today = st?.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
         this.payments = pa?.payments || []; this.tickets = tk?.tickets || []; this.requests = rq?.requests || [];
         noteUpdates(buildUpdates({ payments: this.payments, tickets: this.tickets, requests: this.requests }));
-      } catch (e) { this.error = e.message; } finally { this.loading = false; }
+      } catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; }
     }
   }
 };

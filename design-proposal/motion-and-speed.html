@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal Motion Proposal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, practical: a proposal the owner approves or sends back.
+   IDEA: the portal itself on a phone, so the motion is felt, not described.
+   PICTURE: a working phone mock with a Today / Proposed switch, beside the loading count.
+   COLOUR and TYPE: Widebed's own: coral #F26D4D, deep coral #C2452B, warm paper #faf6f3; Plus Jakarta Sans.
+   LAYOUT: phone left, what changes right; then the loading chain, the motion table, what needs your OK. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#faf6f3,#17130f);--card:light-dark(#fff,#221c17);--ink:light-dark(#1f2328,#f3ece6);--mute:light-dark(#6b7280,#a99d93);
+  --line:light-dark(#f0e7e2,#33291f);--brand:#F26D4D;--accent:light-dark(#C2452B,#ff8a6b);--tint:light-dark(#fdece8,#3a221a);
+  --ok:light-dark(#1a7f37,#6fd08c);--warn:light-dark(#8a5c00,#e6b450);--bad:light-dark(#a11a22,#ff8e8e);
+  --ease:cubic-bezier(.22,1,.36,1);--font:'Plus Jakarta Sans',-apple-system,'Segoe UI',Roboto,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font);overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.06;letter-spacing:-.02em;text-wrap:balance;font-weight:800}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;letter-spacing:-.015em;text-wrap:balance;font-weight:800}
+h3{font-size:17px;font-weight:700}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+.lead{color:var(--mute);max-width:62ch;margin-top:12px}
+.note{font-size:13px;color:var(--mute)}
+.hero{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:start;margin-top:28px}
+@media(max-width:820px){.hero{grid-template-columns:1fr}}
+
+/* --- the phone --- */
+.stage{display:grid;justify-items:center;gap:14px}
+.switch{display:inline-grid;grid-template-columns:1fr 1fr;background:var(--card);border-radius:999px;padding:4px;box-shadow:0 0 0 1px var(--line);position:relative}
+.switch button{position:relative;z-index:1;border:0;background:none;font:700 14.5px var(--font);color:var(--mute);padding:10px 22px;border-radius:999px;cursor:pointer;min-height:44px;transition:color .25s var(--ease)}
+.switch button[aria-pressed=true]{color:#fff}
+.switch i{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:999px;background:var(--accent);transition:transform .32s var(--ease)}
+.switch[data-mode=new] i{transform:translateX(100%)}
+.phone{width:min(360px,100%);height:690px;border-radius:44px;background:#111;padding:10px;box-shadow:0 30px 60px #3a1d1030,0 0 0 1px #0000001a}
+.scr{position:relative;height:100%;border-radius:35px;overflow:hidden;background:#faf6f3;color:#1f2328;isolation:isolate}
+.top{position:absolute;inset:0 0 auto;height:200px;background:linear-gradient(160deg,#5b3a2c,#2a2420 70%);z-index:0}
+.top::after{content:'';position:absolute;inset:0;background:radial-gradient(120% 60% at 80% 10%,#f26d4d55,transparent 60%),linear-gradient(transparent 50%,#faf6f3)}
+.hd{position:relative;z-index:2;display:flex;align-items:center;gap:10px;padding:16px 16px 8px;color:#fff}
+.hd .lg{width:32px;height:32px;border-radius:50%;background:#fff;color:#C2452B;display:grid;place-items:center;font:800 12px var(--font);flex:none}
+.hd .bk{width:32px;height:32px;border-radius:50%;border:0;background:#ffffff26;color:#fff;font:700 18px/1 var(--font);cursor:pointer;flex:none}
+.hd b{font-size:16px}
+.view{position:absolute;inset:56px 0 74px;overflow:auto;padding:6px 14px 20px;z-index:1;scrollbar-width:none}
+.view h4{margin:4px 2px 14px;color:#fff;font:800 22px/1.15 var(--font)}
+.c{background:#fff;border-radius:18px;box-shadow:0 2px 10px #7a4a3a0d,0 0 0 1px #f2e9e4;padding:14px;margin-bottom:10px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.tiles .c{margin:0}
+.k{font-size:12px;color:#6b7280}.v{font:800 19px/1.2 var(--font);margin-top:2px}
+.unit{display:flex;gap:12px;align-items:center;cursor:pointer;width:100%;border:0;text-align:left;font:inherit;color:inherit}
+.ph{width:64px;height:64px;border-radius:14px;flex:none;background:linear-gradient(135deg,#f6a892,#c2452b)}
+.ph.b{background:linear-gradient(135deg,#9fc2d6,#3b6a86)}
+.ph.big{width:100%;height:150px;border-radius:18px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;font-size:13.5px;padding:7px 0;border-top:1px solid #f0e7e2}.row:first-of-type{border:0}
+.tag{font:700 11.5px var(--font);padding:3px 9px;border-radius:999px;background:#e3f4e8;color:#1a7f37}
+.sk{border-radius:8px;background:linear-gradient(90deg,#efe8e4 25%,#f8f4f1 50%,#efe8e4 75%);background-size:200% 100%;animation:sk 1.3s linear infinite}
+@keyframes sk{from{background-position:200% 0}to{background-position:-200% 0}}
+.tabs{position:absolute;left:10px;right:10px;bottom:10px;height:58px;border-radius:20px;background:#fff;box-shadow:0 6px 20px #7a4a3a22;display:grid;grid-template-columns:repeat(4,1fr);z-index:3}
+.tabs button{border:0;background:none;font:600 11px var(--font);color:#6b7280;cursor:pointer;display:grid;place-items:center;align-content:center;gap:3px;position:relative;z-index:1}
+.tabs button.on{color:#C2452B}
+.tabs svg{width:22px;height:22px}
+.ink{position:absolute;top:6px;bottom:6px;left:6px;width:calc(25% - 3px);border-radius:14px;background:#fdece8;transition:transform .38s var(--ease)}
+.splash{position:absolute;inset:0;z-index:9;display:grid;place-items:center;align-content:center;gap:6px;color:#fff;background:linear-gradient(160deg,#5b3a2c,#1d1814);text-align:center}
+.splash .lg{width:72px;height:72px;border-radius:50%;background:#fff;color:#C2452B;display:grid;place-items:center;font:800 22px var(--font);margin-bottom:6px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.btn{min-height:44px;padding:0 18px;border-radius:14px;border:0;background:var(--accent);color:#fff;font:700 14.5px var(--font);cursor:pointer;transition:transform .15s var(--ease),filter .15s}
+.btn.ghost{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+@media(hover:hover) and (pointer:fine){.btn:hover{transform:translateY(-1px);filter:brightness(.94)}}
+.btn:active{transform:translateY(1px) scale(.985)}
+.btn:focus-visible,.switch button:focus-visible,.tabs button:focus-visible,.unit:focus-visible{outline:3px solid #f26d4d99;outline-offset:2px}
+.meter{font-size:13px;color:var(--mute);min-height:20px;text-align:center}
+.meter b{color:var(--ink)}
+
+/* --- right column --- */
+.changes{display:grid;gap:12px}
+.chg{background:var(--card);border-radius:18px;padding:16px 18px;box-shadow:0 0 0 1px var(--line)}
+.chg p{color:var(--mute);font-size:15px;margin-top:4px}
+.chg .was{font-size:13px;color:var(--mute);margin-top:8px}
+.chg .was s{opacity:.8}
+
+/* --- loading chain --- */
+.chains{display:grid;gap:22px;margin-top:26px}
+.chain h3{margin-bottom:8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.chain h3 span{font-weight:600;color:var(--mute);font-size:14px}
+.hops{display:flex;flex-wrap:wrap;gap:4px}
+.hop{font-size:12.5px;padding:6px 10px;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--line);white-space:nowrap}
+.hop.api{background:var(--tint);box-shadow:none;color:var(--accent);font-weight:600}
+.hop.wait{background:transparent;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--mute);border-style:dashed}
+.hop.gone{text-decoration:line-through;opacity:.45}
+
+/* --- tables --- */
+table{width:100%;border-collapse:collapse;margin-top:22px;font-size:15px}
+th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:24px}
+@media(max-width:900px){.grid3{grid-template-columns:1fr}}
+.col{background:var(--card);border-radius:18px;padding:18px;box-shadow:0 0 0 1px var(--line)}
+.col ul{margin:10px 0 0;padding-left:18px;display:grid;gap:8px;font-size:15px}
+.pill{display:inline-block;font:700 12px var(--font);padding:4px 10px;border-radius:999px}
+.p-ok{background:light-dark(#e3f4e8,#1d3524);color:var(--ok)}.p-warn{background:light-dark(#fff1d6,#3a2e12);color:var(--warn)}
+.cut{margin-top:24px;padding:18px;border-radius:18px;background:var(--tint)}
+.cut ul{margin:8px 0 0;padding-left:18px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band"><div class="wrap">
+  <h1>Smoother motion and a faster first screen for the owner and tenant portal</h1>
+  <p class="lead">A proposal to approve before I change any code. Try the phone: tap the tabs, open a unit and go back, then switch between <b>Today</b> and <b>Proposed</b> to feel the difference. Nothing in the project has changed yet.</p>
+
+  <div class="hero">
+    <div class="stage">
+      <div class="switch" id="sw" data-mode="new" role="group" aria-label="Compare motion">
+        <i aria-hidden="true"></i>
+        <button type="button" data-m="old" aria-pressed="false">Today</button>
+        <button type="button" data-m="new" aria-pressed="true">Proposed</button>
+      </div>
+      <div class="phone"><div class="scr" id="scr">
+        <div class="top"></div>
+        <div class="hd" id="hd"></div>
+        <div class="view" id="view"></div>
+        <nav class="tabs" id="tabs" aria-label="Demo tabs"><span class="ink" id="ink"></span></nav>
+      </div></div>
+      <div class="meter" id="meter" aria-live="polite">Tap something on the phone.</div>
+      <div class="ctl">
+        <button class="btn" type="button" id="welcome">Replay sign-in welcome</button>
+        <button class="btn ghost" type="button" id="cold">Open the app fresh</button>
+      </div>
+      <p class="note">Sample units and figures for the demo only. Load times in the demo are simulated from the code, not measured.</p>
+    </div>
+
+    <div class="changes">
+      <div class="chg"><h3>Pages swap in one smooth step</h3>
+        <p>The new page fades in while the old one fades out, in 180 ms. No blank gap and no wait for the scroll.</p>
+        <p class="was">Today: the old page fades out, then a 110 ms pause, then the new page slides in, then each card rises one after another. That's up to 0.9 s before a page stands still.</p></div>
+      <div class="chg"><h3>A unit opens out of its card</h3>
+        <p>Tap a unit and its photo grows into the unit page's photo. Back shrinks it back into the list, so you can see where you came from.</p>
+        <p class="was">Today: a 18 px sideways slide with no link between the card and the page.</p></div>
+      <div class="chg"><h3>No loading shapes for pages you've already opened</h3>
+        <p>Pages you've already opened show at once from the saved copy. The shimmer only appears if loading takes longer than 150 ms, so it never just flickers.</p>
+        <p class="was">Today: the cards rise in again on every visit, and a fast load still flashes the shimmer.</p></div>
+      <div class="chg"><h3>Buttons and cards answer your finger</h3>
+        <p>A press shrinks a button slightly (to 98.5%) and nudges it down 1 px. With a mouse, cards lift 2 px. Nothing tilts or glows, and everything stops when the phone is set to reduce motion.</p></div>
+      <div class="chg"><h3>A shorter welcome</h3>
+        <p>0.9 s instead of 2.15 s. It plays only right after you sign in, not every time you open a new tab, and it loads your Home page while it plays.</p></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="wrap">
+  <h2>Why the first screen is slow: Home waits for two server calls, one after the other</h2>
+  <p class="lead">Counted from the code in <code>src/router.js</code>, <code>api/_lib.js</code> and <code>api/_data.js</code>. Each box is one trip to Google, one after the other. The app's own code is small (82 KB zipped) and isn't what slows it down.</p>
+  <div class="chains">
+    <div class="chain"><h3>Today, first open of a visit <span>about 15 trips in a row</span></h3>
+      <div class="hops" id="h-old"></div></div>
+    <div class="chain"><h3>Proposed <span>about 5 trips, one server call</span></h3>
+      <div class="hops" id="h-new"></div></div>
+  </div>
+  <p class="note" style="margin-top:14px">Struck-out boxes are removed. Dashed boxes are waits in the browser. Coral boxes are trips from the server to Google. Each trip from Vercel's default US East server to a database in Asia takes roughly 200 ms, so today's chain alone is about 3 seconds.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Every motion, with its time</h2>
+  <p class="lead">I took these rules from the Taste Skill's motion guide: only transform and opacity move, no bounce, no fading in on scroll, and everything rests under reduced motion. I didn't use its marketing-page rules, like one section per screen, because they don't suit an app.</p>
+  <table class="stack">
+    <thead><tr><th>What</th><th>Today</th><th>Proposed</th><th>How</th></tr></thead>
+    <tbody id="mt"></tbody>
+  </table>
+</div></section>
+
+<section class="band" style="background:var(--card)"><div class="wrap">
+  <h2>What I'll change, in three groups</h2>
+  <div class="grid3">
+    <div class="col"><span class="pill p-ok">Ready on your OK</span><h3 style="margin-top:10px">Browser (front end)</h3><ul>
+      <li>Page changes use the browser's View Transitions in <code>App.vue</code>, falling back to a 180 ms crossfade. The unit photo gets a shared name so it grows into the next page.</li>
+      <li>Cards rise in only the first time a list loads: the first 3, 40 ms apart.</li>
+      <li><code>Loader.vue</code> waits 150 ms before showing the shimmer.</li>
+      <li>The terms check runs alongside Home instead of before it. Accepted terms are remembered in the browser; the server still enforces them.</li>
+      <li>After sign-in, the other pages' code loads in the background while the phone is idle.</li>
+      <li><code>header.jpg</code> and <code>signin-owner.jpg</code> (283 KB and 287 KB) become WebP files of about 80 KB, and the header photo loads first. Remove the unused <code>bg-owner.jpeg</code> (1.2 MB).</li>
+      <li>Shorter welcome; press and lift on buttons and cards.</li>
+    </ul></div>
+    <div class="col"><span class="pill p-ok">Ready on your OK</span><h3 style="margin-top:10px">Server code (api/)</h3><ul>
+      <li>Check the sign-in token on the server using Google's public keys, instead of asking Google on every request. Whether an account is switched off is still checked, every 5 minutes.</li>
+      <li>Remember which owner a sign-in belongs to for 5 minutes, instead of 2 database reads on every request.</li>
+      <li>Read properties at the same time as units' ownership and statements in <code>load()</code>, not after.</li>
+      <li>The Home call also answers "terms accepted?", so the first screen needs one request instead of two.</li>
+      <li>Run <code>npm test</code> and <code>npm run test:rules</code> after each change.</li>
+    </ul></div>
+    <div class="col"><span class="pill p-warn">Needs your check first</span><h3 style="margin-top:10px">Hosting (vercel.json)</h3><ul>
+      <li>Run the API next to the database, for example <code>"regions": ["sin1"]</code> (Singapore). This is likely the biggest single gain.</li>
+      <li>First, please look up the Firestore location in the Firebase console (Firestore → Settings) for both the PMS project and the portal project. If they're in the US, I'll leave the region as it is.</li>
+      <li>This applies when you deploy to Vercel. I won't deploy anything.</li>
+    </ul></div>
+  </div>
+  <div class="cut"><h3>What stays the same</h3><ul>
+    <li>Layouts, colours, words, the sign-in rules and API answers.</li>
+    <li>The bottom-tab highlight slide, the Help answers opening and the swipe between tabs. These already work well.</li>
+    <li>No page will fade in as you scroll, and nothing moves when the device is set to reduce motion.</li>
+  </ul></div>
+</div></section>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const scr=$('#scr'),view=$('#view'),hd=$('#hd'),tabsEl=$('#tabs'),ink=$('#ink'),meter=$('#meter'),sw=$('#sw');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let mode='new',tab=0,unit=null,seen=new Set(),busy=false;
+const ic={home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',units:'<path d="M4 21V5l8-3v19M12 8l8 3v10M8 8h.01M8 12h.01M8 16h.01M16 14h.01M16 17h.01"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',pay:'<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18M7 15h4"/>'};
+const T=[['Home','home'],['Units','units'],['Bookings','cal'],['Payments','pay']];
+const U=[{id:'a',name:'Unit A-12-03',bld:'Sample Residence, KL',cls:'',st:'Guest in now',pay:'RM 2,480'},{id:'b',name:'Unit B-07-11',bld:'Sample Suites, KL',cls:'b',st:'Free from Sat',pay:'RM 1,960'}];
+tabsEl.insertAdjacentHTML('beforeend',T.map((t,i)=>`<button type="button" data-t="${i}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ic[t[1]]}</svg>${t[0]}</button>`).join(''));
+const sk=n=>Array.from({length:n},()=>`<div class="c"><div class="sk" style="height:16px;width:55%"></div><div class="sk" style="height:12px;width:80%;margin-top:10px"></div><div class="sk" style="height:12px;width:40%;margin-top:8px"></div></div>`).join('');
+function page(){
+  if(unit){const u=U.find(x=>x.id===unit);return `<h4>${u.name}</h4><div class="ph big ${u.cls}" data-vt="${u.id}"></div><div class="c"><div class="row"><span>Building</span><b>${u.bld}</b></div><div class="row"><span>Status</span><span class="tag">${u.st}</span></div><div class="row"><span>Last payment</span><b>${u.pay}</b></div></div><div class="c"><div class="row"><span>Rented as</span><b>Short stay</b></div><div class="row"><span>Service fee</span><b>20%</b></div></div>`}
+  if(tab===0)return `<h4>Good evening</h4><div class="tiles"><div class="c"><div class="k">2 units</div><div class="v">1 with guests</div></div><div class="c"><div class="k">Paid in Nov</div><div class="v">RM 4,440</div></div></div><div class="c"><div class="k">Next guest arrives</div><div class="v">Saturday, 12 Dec</div></div><div class="c"><div class="k">Repairs</div><div class="v">1 being fixed</div></div>`;
+  if(tab===1)return `<h4>My units</h4>`+U.map(u=>`<div class="c"><button type="button" class="unit" data-u="${u.id}"><div class="ph ${u.cls}" data-vt="${u.id}"></div><div><b>${u.name}</b><div class="k">${u.bld}</div><span class="tag" style="display:inline-block;margin-top:6px">${u.st}</span></div></button></div>`).join('');
+  if(tab===2)return `<h4>Bookings</h4>`+['12 – 15 Dec · A-12-03','20 – 27 Dec · B-07-11','2 – 6 Jan · A-12-03'].map(s=>`<div class="c"><b>${s.split(' · ')[0]}</b><div class="k">${s.split(' · ')[1]} · 3 nights</div></div>`).join('');
+  return `<h4>Payments</h4>`+['November · RM 2,480','November · RM 1,960','October · RM 2,210'].map(s=>`<div class="c"><div class="row"><b>${s.split(' · ')[0]}</b><b>${s.split(' · ')[1]}</b></div></div>`).join('');
+}
+function header(){hd.innerHTML=unit?`<button type="button" class="bk" id="back" aria-label="Back">‹</button><b>Unit</b>`:`<span class="lg">WB</span><b>${T[tab][0]}</b>`;$('#back')?.addEventListener('click',back);}
+function tabs(){tabsEl.querySelectorAll('button').forEach((b,i)=>{b.classList.toggle('on',i===tab);b.setAttribute('aria-current',i===tab?'page':'false')});ink.style.transform=`translateX(calc(${tab} * (100% + 1px)))`;}
+const anim=(el,k,o)=>reduce?{finished:Promise.resolve()}:el.animate(k,o);
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function key(){return unit?'u'+unit:'t'+tab}
+async function go(fn,kind){
+  if(busy)return;busy=true;const t0=performance.now();
+  const fromRect=kind==='push'?view.querySelector(`.unit[data-u="${fn.id}"] .ph`)?.getBoundingClientRect():null;
+  const cached=seen.has(fn.k);
+  if(mode==='old'){
+    await anim(view,[{opacity:1},{opacity:0}],{duration:100,easing:'cubic-bezier(.4,0,1,1)',fill:'forwards'}).finished;
+    await wait(110);fn.apply();header();tabs();view.scrollTop=0;
+    view.innerHTML=sk(3);view.getAnimations().forEach(a=>a.cancel());
+    await wait(cached?120:650);
+    view.innerHTML=page();
+    const dx=kind==='push'?18:kind==='pop'?-18:0,dy=kind==='fade'?6:0;
+    anim(view,[{opacity:0,transform:`translate(${dx}px,${dy}px)`},{opacity:1,transform:'none'}],{duration:260,easing:'cubic-bezier(.22,1,.36,1)'});
+    const kids=[...view.children].slice(1);
+    await Promise.all(kids.map((c,i)=>anim(c,[{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:420,delay:Math.min(i*50,240),easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'}).finished));
+  }else{
+    const ghost=view.cloneNode(true);ghost.removeAttribute('id');ghost.style.pointerEvents='none';ghost.scrollTop=view.scrollTop;view.after(ghost);
+    fn.apply();header();tabs();view.scrollTop=0;
+    const slow=!cached&&!fn.instant;
+    view.innerHTML=slow?sk(3):page();
+    anim(ghost,[{opacity:1},{opacity:0}],{duration:180,easing:'ease-out',fill:'forwards'}).finished.then(()=>ghost.remove());
+    anim(view,[{opacity:0},{opacity:1}],{duration:180,easing:'ease-out'});
+    const to=view.querySelector('.big');
+    if(kind==='push'&&fromRect&&to){const r=to.getBoundingClientRect();
+      anim(to,[{transform:`translate(${fromRect.left-r.left}px,${fromRect.top-r.top}px) scale(${fromRect.width/r.width},${fromRect.height/r.height})`,borderRadius:'40px'},{transform:'none',borderRadius:'18px'}],{duration:340,easing:'cubic-bezier(.22,1,.36,1)'});}
+    if(kind==='pop'&&fn.from){const to=view.querySelector(`.unit[data-u="${fn.from}"] .ph`);const big=ghost.querySelector('.big');
+      if(to&&big){const a=big.getBoundingClientRect(),b=to.getBoundingClientRect();anim(to,[{transform:`translate(${a.left-b.left}px,${a.top-b.top}px) scale(${a.width/b.width},${a.height/b.height})`,borderRadius:'6px'},{transform:'none',borderRadius:'14px'}],{duration:320,easing:'cubic-bezier(.22,1,.36,1)'});}}
+    if(slow){await wait(650);view.innerHTML=page();anim(view,[{opacity:.4},{opacity:1}],{duration:160});
+      [...view.children].slice(1,4).forEach((c,i)=>anim(c,[{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:260,delay:i*40,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'}));}
+    await wait(slow?300:340);
+  }
+  seen.add(fn.k);busy=false;
+  meter.innerHTML=`${mode==='old'?'Today':'Proposed'}: page stood still after <b>${Math.round(performance.now()-t0)} ms</b>${cached?' (already opened before)':' (first time)'}`;
+  bind();
+}
+function bind(){view.querySelectorAll('.unit').forEach(b=>b.onclick=()=>{const id=b.dataset.u;go({id,k:'u'+id,instant:true,apply(){unit=id}},'push')});}
+function back(){const from=unit;go({from,k:'t'+tab,instant:true,apply(){unit=null}},'pop');}
+tabsEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.t;if(i===tab&&!unit)return;go({k:'t'+i,apply(){tab=i;unit=null}},'fade');});
+sw.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;sw.dataset.mode=mode;sw.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));seen=new Set([key()]);meter.textContent=mode==='old'?'Showing today\'s motion.':'Showing the proposed motion.';});
+$('#welcome').addEventListener('click',async()=>{
+  const s=document.createElement('div');s.className='splash';s.innerHTML='<span class="lg">WB</span><div style="opacity:.9">Welcome back,</div><div style="font:800 26px var(--font)">Aisyah</div>';scr.appendChild(s);
+  const total=mode==='old'?2150:900,hold=mode==='old'?1600:600,out=mode==='old'?550:300;
+  anim(s.querySelector('.lg'),[{opacity:0,transform:'scale(.6)'},{opacity:1,transform:'none'}],{duration:mode==='old'?700:360,easing:'cubic-bezier(.22,1,.36,1)'});
+  await wait(hold);await anim(s,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-30px)'}],{duration:out,easing:'cubic-bezier(.7,0,.2,1)',fill:'forwards'}).finished;s.remove();
+  meter.innerHTML=`${mode==='old'?'Today':'Proposed'}: welcome took <b>${total} ms</b>${mode==='new'?', with Home already loaded behind it':''}`;});
+$('#cold').addEventListener('click',async()=>{if(busy)return;busy=true;tab=0;unit=null;header();tabs();view.innerHTML=sk(4);
+  const ms=mode==='old'?3000:1000;meter.innerHTML=`Fresh open: <b>${mode==='old'?'about 15 server trips one after another':'about 5 server trips'}</b> (simulated)`;
+  await wait(ms);view.innerHTML=page();anim(view,[{opacity:0},{opacity:1}],{duration:180});seen=new Set(['t0']);busy=false;meter.innerHTML+=` · Home after <b>~${ms/1000} s</b>`;bind();});
+header();tabs();view.innerHTML=page();seen.add('t0');bind();
+
+const hop=(t,c='api')=>`<span class="hop ${c}">${t}</span>`;
+$('#h-old').innerHTML=[hop('Firebase restores sign-in','wait'),hop('Terms: check token'),hop('find owner link'),hop('read owner'),hop('read units'),hop('read buildings'),hop('ownership + statements'),hop('read terms'),hop('Home: check token'),hop('find owner link'),hop('read owner'),hop('read units*'),hop('read buildings*'),hop('ownership + statements*'),hop('bookings'),hop('welcome 2.15 s','wait')].join('');
+$('#h-new').innerHTML=[hop('Firebase restores sign-in','wait'),hop('check token','gone'),hop('find owner link'),hop('read owner'),hop('read units'),hop('buildings + ownership + statements'),hop('bookings'),hop('second call','gone'),hop('welcome 0.9 s, loads Home meanwhile','wait')].join('');
+$('#h-old').insertAdjacentHTML('afterend','<p class="note" style="margin-top:6px">* skipped when the same server instance answered within 30 seconds.</p>');
+
+const M=[['Tab to tab','fade out 100 ms, wait 110 ms, slide in 260 ms','one 180 ms crossfade','View Transitions; fallback: Vue Transition without out-in'],
+['Open a unit or repair','slide 18 px, 260 ms','the photo grows from its card, 340 ms','view-transition-name on the photo'],
+['Back','slide 18 px from the left','the photo shrinks back into its card, 320 ms','the same, reversed'],
+['Cards on a page','rise one after another, up to 0.66 s, every visit','first 3 only, 40 ms apart, first load only','class removed when the list comes from the saved copy'],
+['Loading shapes','show at once','only after 150 ms','delay in Loader.vue'],
+['Button press','scale 0.97 in some places','1 px down, scale 0.985, 90 ms','one rule in app.css'],
+['Card hover (mouse)','1 px lift on tiles only','2 px lift on every linked card, 180 ms','(hover:hover) and (pointer:fine) only'],
+['Welcome after sign-in','2.15 s, once per browser tab','0.9 s, only right after signing in','loads Home while it plays'],
+['Reduced motion','everything rests','everything rests','unchanged']];
+$('#mt').innerHTML=M.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('');
+}
+</script>
+</body>
+</html>

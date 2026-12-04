@@ -19,7 +19,7 @@
         <SwipeTabs :model-value="tab" :ids="['up', 'past']" :disabled="!!unitId" @update:model-value="tab = $event">
           <template v-for="id in ['up', 'past']" :key="id" #[id]>
             <div v-if="!listFor(id).length" class="card empty"><span class="bubble" v-html="icon('cal')"></span><b>{{ id === 'up' ? 'No bookings coming up' : 'No past stays' }}</b><span>{{ id === 'up' ? 'New bookings will show here.' : 'Stays from the last 14 months show here.' }}</span></div>
-            <div class="grid-cards">
+            <div class="grid-cards" :key="id + tab + pick">
               <div v-for="(s, i) in listFor(id)" :key="s.id || i" class="card" style="padding: 16px; display: grid; gap: 12px; align-content: start">
                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
                   <b style="font-size: 16.5px">{{ s.unit }}</b><span v-if="!unitId" class="soft small">{{ s.property }}</span>
@@ -49,6 +49,7 @@
   </div>
 </template>
 <script>
+import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import UnitFilterBar from '@/components/UnitFilterBar.vue';
 import { call } from '@/lib/api.js';
@@ -71,6 +72,8 @@ export default {
     past() { return this.shown.filter(s => s.departure < this.today); }
   },
   mounted() {
+    this.$watch(() => live.v, () => this.load(true));   // live data: redraw quietly when the PMS changed (lib/live.js)
+   
     // /stays?book=1 (Home's "Book my own unit") opens the request form; &unit=<id> picks the unit
     if (!this.unitId && this.$route.query.book) { this.preselect = typeof this.$route.query.unit === 'string' ? this.$route.query.unit : ''; this.$router.replace({ query: {} }); this.openAfterLoad = true; }
     this.load();
@@ -90,7 +93,7 @@ export default {
         this.stays = [...r.stays, ...q.requests.filter(x => x.status !== 'declined' || x.arrival >= r.today).map(asStay)]; this.today = r.today;
         this.units = o ? o.units.map(u => ({ id: u.id, code: u.code, property: u.property })) : [];
         if (this.openAfterLoad) { this.openAfterLoad = false; this.asking = true; }
-      } catch (e) { this.error = e.message; } finally { this.loading = false; }
+      } catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; }
     },
     async cancelReq(s) {
       this.cancelling = s.id;

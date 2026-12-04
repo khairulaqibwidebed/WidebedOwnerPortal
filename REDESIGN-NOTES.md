@@ -32,6 +32,42 @@ Nothing is deployed. `main` and the live site are unchanged until you merge and 
 * **Desktop (1024px and up):** side menu with your name; content stops at 1180px so wide screens don't stretch.
 * Checked in Chrome at 320, 360, 390, 430, 640, 768, 800, 900, 1024, 1280, 1440 and 1920px: no sideways scrolling, no clipped text, no console errors on any page.
 
+## Round 6 (4 Dec 2026): smooth page changes, and a faster first screen
+
+* **Page changes** use the browser's View Transitions (Chrome, Edge, Safari 18+): one 180 ms crossfade. The side menu, top bar, header photo and tab bar hold still, and the tab highlight moves. Other browsers get a quicker Vue fade (80 ms out, 180 ms in). See `src/router.js`.
+* **A unit's photo grows from its card** into the unit page, and shrinks back on Back (`view-transition-name` in `PropertyPhoto.vue`).
+* **Loading shapes** appear only if loading takes longer than 150 ms. The first 3 cards rise in only when the page really waited. A page opened from the saved copy just appears (`Loader.vue`).
+* **Press and hover:** buttons sink 1 px and shrink slightly when pressed. With a mouse, buttons step up 1 px and linked cards lift 2 px.
+* **Welcome** is 0.9 s (was 2.15 s). It plays only right after signing in, not in every new tab (`markSignedIn` / `takeWelcome` in `src/lib/session.js`).
+* **The first screen no longer waits for the terms check.** Terms agreed to are remembered in the browser per account and confirmed in the background. The Home answer (`overview`) now carries the terms, so the first screen sends one request instead of two. If the terms version changes, owners are still sent to agree again.
+* **Server (`api/`):**
+  * The sign-in token's signature is checked on the server with Google's public keys. Google's account lookup still runs (it catches switched-off accounts), but alongside the owner's reads, and at most every 5 minutes per account. Nothing is written for an owner link until that lookup confirms the account.
+  * Buildings are read at the same time as each unit's ownership and statements.
+  * 3 new tests in `tests/api.test.js` (26 pass).
+* **Photos:**
+  * `header`, `signin-owner` and `bg-tenant` are now WebP: 115 KB, 74 KB and 32 KB, down from 283 KB, 287 KB and 78 KB. The JPGs stay in `public/img` as the originals.
+  * The unused `bg-owner.jpeg` (1.2 MB) is removed.
+  * After sign-in, the other pages' code loads while the phone is idle.
+* **Live data with the PMS** (`src/lib/live.js`):
+  * Open pages now update themselves. While the portal is on screen it asks the server again every 45 seconds, straight away when you come back to it after 15 seconds away, and when the connection returns.
+  * Only a list that actually changed is redrawn, quietly, with no loading shapes.
+  * Owners: every list a page used in the last 5 minutes (Home, units, bookings, payments, repairs, requests, Updates).
+  * Tenants: My stay and My account.
+  * Nothing is asked while the phone is locked or the tab is hidden.
+  * A change in the PMS shows within about a minute, because the server keeps its answers for 30 seconds.
+  * The browser still never talks to the PMS directly.
+  * The Cleaning form is left out on purpose, so a refresh never interrupts someone filling it in.
+  * Test: `tests/live.test.js` (`npm test` runs it).
+* **Still to do, needs your check:** the Vercel region (see "Why pages load slowly").
+
+## Round 5 (4 Dec 2026): smoother, and pages stop loading every time
+
+* **Home tiles:** two lines each, e.g. "3 units" / "2 with guests", and "Next guest arrives" / "Saturday, 12 Dec".
+* **Overlap fixed:** "Guest names are kept private." no longer slides up over the last booking card on phones. The swipe area (`SwipeTabs.vue`) used a negative bottom margin; it is gone.
+* **Animations:** the bottom tab bar's highlight slides to the tab you tap; the unit page's Bookings / Payments / Repairs highlight slides too; filter buttons change smoothly; cards rise in again when you change a filter.
+* **Less loading:** `src/lib/api.js` keeps the owner's lists in this browser for up to 30 minutes. Under 1 minute old they are used as they are; older ones show straight away and are fetched again quietly in the background. Signing out clears them. The tenant's stay is kept the same way for the browser tab (`src/lib/stay.js`), but the door passcode is never stored.
+* The first load after 30 minutes still waits for the server. See "Why pages load slowly" below: the Vercel region change needs your OK.
+
 ## Round 4 (3 Dec 2026): logos, one layout for owners and tenants, faster pages
 
 * **Logos:** `public/logo-mark.png` (round WB) in the phone header, sign-in and welcome; `public/logo-wordmark.png` (WIDEBED, "Happy home away from home") at the top of the desktop side menu. The old `public/logo.png` is no longer used by the pages (the PWA icons and favicon are unchanged).
@@ -39,7 +75,7 @@ Nothing is deployed. `main` and the live site are unchanged until you merge and 
 * **Same layout for owners and tenants:** one shell in `App.vue`. Desktop: side menu (tenants: My stay, Cleaning, Help, and their name at the bottom for My account). Half-screen: icon rail. Phone: header and bottom tabs. Same widths, spacing and page animations.
 * **Bookings:** Coming up / Past, the unit filter and a normal-size "Book my own unit" button in one row. On a unit page the same row has Coming up / Past and the Book button.
 * **My account (owner and tenant):** centred, 640px wide.
-* **Faster pages (front end only):** `src/lib/api.js` keeps overview, stays, payments, tickets and booking requests for 60 seconds in the browser tab, never sends the same request twice at once, and loads them in the background right after sign-in. Asking for or cancelling a booking, accepting the terms and signing out clear it.
+* **Faster pages (front end only):** `src/lib/api.js` keeps overview, stays, payments, tickets and booking requests in the browser (see round 5 for how long), never sends the same request twice at once, and loads them in the background right after sign-in. Asking for or cancelling a booking, accepting the terms and signing out clear it.
 * **Not done, needs your OK (server side):** run the API in Singapore (`"regions": ["sin1"]` in `vercel.json`) and one combined request for the Home page. See "Why pages load slowly" below.
 
 ## Why pages load slowly

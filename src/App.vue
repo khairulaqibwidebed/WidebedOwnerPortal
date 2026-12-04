@@ -7,8 +7,8 @@
 
     <!-- Welcome animation right after signing in (once per visit); kept apart from the v-if chain below -->
     <template v-if="welcome">
-      <WelcomeSplash v-if="welcome === 'owner'" :name="me.profile?.name || ''" :line="me.profile?.name ? 'Welcome back,' : 'Welcome back'" photo="/img/header.jpg" @done="welcome = ''" />
-      <WelcomeSplash v-else-if="welcome === 'tenant'" :name="tenantName" :line="tenantName ? 'Welcome home,' : 'Welcome home'" photo="/img/header.jpg" @done="welcome = ''" />
+      <WelcomeSplash v-if="welcome === 'owner'" :name="me.profile?.name || ''" :line="me.profile?.name ? 'Welcome back,' : 'Welcome back'" photo="/img/header.webp" @done="welcome = ''" />
+      <WelcomeSplash v-else-if="welcome === 'tenant'" :name="tenantName" :line="tenantName ? 'Welcome home,' : 'Welcome home'" photo="/img/header.webp" @done="welcome = ''" />
     </template>
 
     <!-- Owner and tenant pages share one layout: bottom tabs on phones, an icon rail on half-screen windows, a side menu on desktops -->
@@ -21,7 +21,7 @@
         <router-link :to="acctPath" class="me" :class="{ on: $route.path === acctPath }" title="My account"><span class="avatar" v-html="letter"></span><div><b>{{ whoName }}</b><span>{{ inTenant ? 'Tenant' : 'Owner' }}</span></div><span class="go" v-html="icon('chev', 16)"></span></router-link>
       </aside>
       <div class="main">
-        <div class="deco" aria-hidden="true"><img src="/img/header.jpg" alt="" /></div>
+        <div class="deco" aria-hidden="true"><img src="/img/header.webp" alt="" fetchpriority="high" decoding="async" /></div>
         <div class="blob a" aria-hidden="true"></div><div class="blob b" aria-hidden="true"></div>
         <!-- Phones: a header that stays on top (logo or Back, the page name, Updates, My account). Bigger screens: those buttons at the top right. -->
         <header class="topbar">
@@ -33,41 +33,45 @@
             <router-link :to="acctPath" class="avatar" aria-label="My account" v-html="letter"></router-link>
           </div>
         </header>
-        <main class="page"><router-view v-slot="{ Component }"><Transition :name="'route-' + dir" mode="out-in"><component :is="Component" /></Transition></router-view></main>
+        <main class="page"><router-view v-slot="{ Component }"><component v-if="vt" :is="Component" /><Transition v-else :name="'route-' + dir" mode="out-in"><component :is="Component" /></Transition></router-view></main>
       </div>
-      <nav class="tabbar" aria-label="Main">
+      <nav class="tabbar" aria-label="Main" :style="{ '--n': navTabs.length, '--i': Math.max(idx, 0) }">
+        <span v-if="idx >= 0" class="tab-ink" aria-hidden="true"></span>
         <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span class="ic" v-html="icon(t.icon, 23)"></span><span>{{ t.short || t.label }}</span></router-link>
       </nav>
     </div>
 
     <!-- Sign-in, account set-up and the terms page -->
-    <main v-else class="page narrow"><router-view v-slot="{ Component }"><Transition name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
+    <main v-else class="page narrow"><router-view v-slot="{ Component }"><component v-if="vt" :is="Component" /><Transition v-else name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
   </template>
 </template>
 
 <script>
-import { session } from '@/lib/session.js';
+import { session, takeWelcome } from '@/lib/session.js';
+import router, { hasVT } from '@/router.js';
 import { configured } from '@/firebase.js';
 import { icon } from '@/lib/icons.js';
 import { me, getOverview, initials } from '@/lib/overview.js';
 import { updates } from '@/lib/updates.js';
-import { call } from '@/lib/api.js';
+import { call, refreshCalls } from '@/lib/api.js';
+import { startLive, stopLive } from '@/lib/live.js';
 import WelcomeSplash from '@/components/WelcomeSplash.vue';
 import { watchBand } from '@/lib/band.js';
-import { stay, getStay } from '@/lib/stay.js';
+import { stay, getStay, refreshStay } from '@/lib/stay.js';
 
-// The welcome animation plays once per visit (per browser tab), and never when the device asks for less motion
-function firstVisit(key) {
-  try {
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || sessionStorage.getItem(key)) return false;
-    sessionStorage.setItem(key, '1'); return true;
-  } catch { return false; }
+// After sign-in, load the code of the other pages while the phone is idle, so the first tap on a tab opens at once
+function prefetch(tenant) {
+  const run = () => router.getRoutes().forEach(r => {
+    const c = r.components?.default;
+    if (typeof c === 'function' && r.path.startsWith('/t/') === tenant && !r.meta.public && !r.meta.tenantLogin) c().catch?.(() => {});
+  });
+  (window.requestIdleCallback || (f => setTimeout(f, 1200)))(run);
 }
 
 export default {
   components: { WelcomeSplash },
   data() {
-    return { welcome: '', configured, online: navigator.onLine, update: null, dir: 'fade', me, updates,
+    return { welcome: '', vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, updates,
       tenantTabs: [
         { to: '/t/stay', label: 'My stay', icon: 'home' },
         { to: '/t/cleaning', label: 'Cleaning', icon: 'broom' },
@@ -106,11 +110,16 @@ export default {
       if (v && !me.profile) getOverview().catch(() => {});
       // Load the other lists in the background, so the next page opens straight away (lib/api.js keeps them 60 seconds)
       if (v) setTimeout(() => ['stays', 'payments', 'tickets', 'bookingRequests'].forEach(a => call(a).catch(() => {})), 300);
-      if (v && firstVisit('wb-welcomed')) this.welcome = 'owner';
+      if (v) prefetch(false);
+      // Live data: owner pages ask the server again every 45 s while on screen, and on coming back (lib/live.js)
+      if (v) startLive(refreshCalls); else stopLive(refreshCalls);
+      if (v && takeWelcome('owner')) this.welcome = 'owner';
     } },
     inTenant: { immediate: true, handler(v) {
       if (v && !stay.s) getStay().catch(() => {});
-      if (v && firstVisit('wb-welcomed-t')) this.welcome = 'tenant';
+      if (v) prefetch(true);
+      if (v) startLive(refreshStay); else stopLive(refreshStay);
+      if (v && takeWelcome('tenant')) this.welcome = 'tenant';
     } }
   },
   mounted() {

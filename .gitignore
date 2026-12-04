@@ -2,6 +2,7 @@ node_modules
 dist
 *.local
 .env
+.env.local
 .env.*
 !.env.example
 *-adminsdk*.json

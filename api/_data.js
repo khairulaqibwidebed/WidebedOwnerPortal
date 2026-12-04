@@ -31,10 +31,13 @@ export async function load(owner) {
   if (hit && Date.now() - hit.at < 30000) return hit.v;
   const k = pms();
   const units = (await query(k, 'units', [['ownerId', 'EQUAL', owner.ownerId]])).filter(u => u.active !== false && u.unitCode);
-  const props = await batchGet(k, [...new Set(units.map(u => u.propertyId).filter(Boolean))].map(id => `properties/${id}`));
+  // Buildings are read at the same time as each unit's ownership and statements (Dec 2026, speed), not before them
+  const propsP = batchGet(k, [...new Set(units.map(u => u.propertyId).filter(Boolean))].map(id => `properties/${id}`));
+  propsP.catch(() => {});
   const rows = await Promise.all(units.map(async u => {
     const [own, sts] = await Promise.all([listSub(k, `units/${u.id}/ownership`).catch(() => []),
       query(k, 'statements', [['unitId', 'EQUAL', u.id]], 200, STATEMENT_FIELDS)]);
+    const props = await propsP;
     const mine = own.filter(o => o.ownerId === owner.ownerId);
     const cur = mine.filter(o => !o.to).sort((a, b) => String(b.from).localeCompare(String(a.from)))[0] || mine.sort((a, b) => String(b.from).localeCompare(String(a.from)))[0];
     const from = day(cur?.from);

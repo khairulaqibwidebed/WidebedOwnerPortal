@@ -55,7 +55,7 @@ import { dmy, rm, dayShort } from '@/lib/format.js';
 
 export default {
   components: { Loader },
-  data() { return { loading: !stay.s, error: '', showCode: false, dmy, rm }; },
+  data() { return { loading: !stay.s || !!stay.s._restored, error: '', showCode: false, dmy, rm }; },
   computed: {
     s() { return stay.s; },
     // Which night of the stay it is today (0 before check-in or after check-out)
@@ -66,7 +66,7 @@ export default {
   methods: {
     icon, dayShort,
     async load() {
-      this.loading = !stay.s; this.error = '';
+      this.loading = !stay.s || !!stay.s._restored; this.error = '';
       try { await getStay(true); }
       catch (e) {
         // Session no longer works (password reset, access ended): back to sign-in, with the reason shown there

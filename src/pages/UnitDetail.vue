@@ -15,7 +15,7 @@
         <!-- Desktop: the unit's details on the right of its card (the Bookings tab has the Book button) -->
         <UnitAbout v-if="wide" class="unit-about" :unit="unit" :book="false" />
         <div class="stack unit-main">
-          <div class="seg" role="tablist" aria-label="Unit sections">
+          <div class="seg slide" role="tablist" aria-label="Unit sections" :style="{ '--n': shown.length, '--i': Math.max(0, shown.findIndex(t => t.id === cur)) }">
             <button v-for="t in shown" :key="t.id" role="tab" :aria-selected="cur === t.id" :class="{ on: cur === t.id }" @click="go(t.id)">{{ t.label }}</button>
           </div>
           <SwipeTabs :model-value="cur" :ids="shown.map(t => t.id)" @update:model-value="go">
@@ -30,6 +30,7 @@
   </div>
 </template>
 <script>
+import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import PropertyPhoto from '@/components/PropertyPhoto.vue';
 import UnitAbout from '@/components/UnitAbout.vue';
@@ -52,6 +53,8 @@ export default {
     cur() { return this.wide && this.tab === 'details' ? 'stays' : this.tab; }
   },
   mounted() {
+    this.$watch(() => live.v, () => this.load(true));   // live data: redraw quietly when the PMS changed (lib/live.js)
+   
     this.load();
     this.mq = window.matchMedia?.(WIDE);
     this.mq?.addEventListener?.('change', this.onWide);
@@ -61,10 +64,10 @@ export default {
     icon,
     onWide(e) { this.wide = e.matches; },
     go(id) { this.$router.replace({ query: id === 'details' || (this.wide && id === 'stays') ? {} : { tab: id } }); },
-    async load() {
-      this.loading = true; this.error = '';
+    async load(quiet = false) {
+      if (!quiet) this.loading = true; this.error = '';
       try { this.unit = (await getOverview()).units.find(u => u.id === this.$route.params.id) || null; if (!this.unit) this.error = 'This unit was not found.'; }
-      catch (e) { this.error = e.message; } finally { this.loading = false; }
+      catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; }
     }
   }
 };

@@ -19,6 +19,7 @@
 </template>
 
 <script>
+import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import { call } from '@/lib/api.js';
 import { buildUpdates, markSeen, lastSeen } from '@/lib/updates.js';
@@ -37,11 +38,13 @@ export default {
       return g.filter(x => x.items.length);
     }
   },
-  mounted() { this.load(); },
+  mounted() {
+    this.$watch(() => live.v, () => this.load(true));   // live data: redraw quietly when the PMS changed (lib/live.js)
+    this.load(); },
   methods: {
     icon, dmy,
-    async load() {
-      this.loading = true; this.error = '';
+    async load(quiet = false) {
+      if (!quiet) this.loading = true; this.error = '';
       this.today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
       try {
         const [pa, tk, rq] = await Promise.all([call('payments'), ok(call('tickets')), ok(call('bookingRequests'))]);
@@ -49,7 +52,7 @@ export default {
         const items = buildUpdates({ payments: pa.payments, tickets: tk?.tickets || [], requests: rq?.requests || [] });
         this.items = items.map(x => ({ ...x, isNew: x.date > seen }));
         markSeen(items);
-      } catch (e) { this.error = e.message; } finally { this.loading = false; }
+      } catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; }
     }
   }
 };

@@ -16,7 +16,7 @@ export default async function handler(req, res) {
     const kind = u.searchParams.get('k'), id = u.searchParams.get('id') || '', f = u.searchParams.get('f') || '';
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(f)) throw new HttpError(400, 'Bad request.');
     const user = await caller(req, u.searchParams.get('t') || '');
-    const owner = await ownerOf(user);
+    const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     const { rows } = await load(owner);
     const tok = await driveToken();
     let folder = '';

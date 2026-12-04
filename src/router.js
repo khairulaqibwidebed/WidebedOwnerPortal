@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { session, whenReady } from '@/lib/session.js';
+import { nextTick } from 'vue';
+import { session, whenReady, keepTerms, keptTerms } from '@/lib/session.js';
+import { getOverview } from '@/lib/overview.js';
 import { call } from '@/lib/api.js';
 import { tenantSignedIn } from '@/lib/tenant.js';
 
@@ -29,11 +31,21 @@ const routes = [
   { path: '/t/account', component: () => import('@/pages/tenant/Account.vue'), meta: { tenant: true, title: 'My account' } },
   { path: '/:rest(.*)', redirect: '/' }
 ];
-// New page opens at the top (after the old page has faded out); Back returns to where you were. Tab changes inside a page keep the scroll.
+// Dec 2026: pages change with the browser's View Transitions (Chrome, Edge, Safari 18+): one 180 ms crossfade, and a unit's photo
+// grows from its card into the unit page (view-transition-name in PropertyPhoto.vue). Other browsers, and devices set to reduce
+// motion, use the quick Vue fade in App.vue (or none).
+export const hasVT = typeof document !== 'undefined' && !!document.startViewTransition && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+if (hasVT) document.documentElement.classList.add('has-vt');
+const depth = r => r.path.split('/').filter(Boolean).length;
+// New page opens at the top; Back returns to where you were. Tab changes inside a page keep the scroll.
+// Without View Transitions it waits for the old page to fade out first (80 ms).
 const scrollBehavior = (to, from, saved) => {
   if (to.path === from.path) return false;
-  return new Promise(r => setTimeout(() => r(saved ? { ...saved, behavior: 'instant' } : { top: 0, behavior: 'instant' }), 110));
+  const pos = saved ? { ...saved, behavior: 'instant' } : { top: 0, behavior: 'instant' };
+  return hasVT ? pos : new Promise(r => setTimeout(() => r(pos), 80));
 };
+// The terms answer comes with the Home data (one request for the first screen); an older saved Home answer without it asks separately
+const termsOf = async () => (await getOverview()).terms || (await call('terms')).terms;
 const router = createRouter({ history: createWebHistory(), routes, scrollBehavior });
 
 router.beforeEach(async to => {
@@ -50,9 +62,34 @@ router.beforeEach(async to => {
   if (!session.verified) return to.meta.verify ? true : '/verify';
   if (to.meta.public || to.meta.verify) return '/home';
   // First time in (or the terms changed): they must agree before anything else
-  if (!session.terms) { try { session.terms = (await call('terms')).terms; } catch { /* offline or server problem: do not lock them out; asked again next time */ } }
+  if (!session.terms) {
+    const kept = keptTerms();
+    if (kept) {
+      // Agreed before in this browser: open the page now and confirm with the Home answer in the background (a newer version asks again)
+      session.terms = kept;
+      termsOf().then(t => { keepTerms(t); if (!t.accepted && session.user && !router.currentRoute.value.meta.gate) router.replace('/accept-terms'); }).catch(() => {});
+    } else {
+      try { keepTerms(await termsOf()); } catch { /* offline or server problem: do not lock them out; asked again next time */ }
+    }
+  }
   if (session.terms && !session.terms.accepted) return to.meta.gate ? true : '/accept-terms';
   if (to.meta.gate) return '/home';
   return true;
 });
+// View Transitions: the browser keeps a picture of the old page, the router swaps the page, and once the new one is drawn
+// (and scrolled) the two crossfade. If drawing takes longer than 600 ms the crossfade starts anyway.
+let drawn = null;
+if (hasVT) {
+  router.beforeResolve((to, from) => {
+    if (!from.matched.length || to.path === from.path) return;
+    return new Promise(go => {
+      const html = document.documentElement;
+      html.dataset.nav = depth(to) > depth(from) ? 'push' : depth(to) < depth(from) ? 'pop' : 'fade';
+      const vt = document.startViewTransition(() => new Promise(done => { drawn = done; go(); setTimeout(done, 600); }));
+      vt.finished.finally(() => { if (html.dataset.nav) delete html.dataset.nav; });
+      vt.ready.catch(() => {});
+    });
+  });
+  router.afterEach(() => { const d = drawn; drawn = null; if (d) nextTick(() => requestAnimationFrame(() => d())); });
+}
 export default router;

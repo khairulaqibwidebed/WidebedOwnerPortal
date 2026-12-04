@@ -16,6 +16,7 @@
   </div>
 </template>
 <script>
+import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import RepairCard from '@/components/RepairCard.vue';
 import UnitFilterBar from '@/components/UnitFilterBar.vue';
@@ -32,13 +33,15 @@ export default {
     doneList() { return this.shown.filter(t => t.status === 'Completed' || t.status === 'Cancelled'); },
     list() { return this.tab === 'open' ? this.openList : this.doneList; }
   },
-  mounted() { this.load(); },
+  mounted() {
+    this.$watch(() => live.v, () => this.load(true));   // live data: redraw quietly when the PMS changed (lib/live.js)
+    this.load(); },
   methods: {
     icon,
-    async load() {
-      this.loading = true; this.error = '';
+    async load(quiet = false) {
+      if (!quiet) this.loading = true; this.error = '';
       try { this.tickets = (await call('tickets', { unitId: this.unitId })).tickets; if (!this.openList.length && this.doneList.length) this.tab = 'done'; }
-      catch (e) { this.error = e.message; } finally { this.loading = false; }
+      catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; }
     }
   }
 };
