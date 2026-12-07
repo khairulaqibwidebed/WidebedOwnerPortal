@@ -21,6 +21,7 @@
             <div><small>Attachments</small><b>{{ b.files.length || 'None' }}</b></div>
           </div>
           <p class="soft small" v-if="b.waiting > 0">We got your receipt for {{ rm(b.waiting) }}. Widebed is checking it; the bill shows Paid once the money is confirmed.</p>
+          <p class="err small" v-if="b.rejected">Your receipt for {{ rm(b.rejected.amount) }} was not accepted{{ b.rejected.reason ? ': ' + b.rejected.reason : '.' }}<br>Please pay again or send the correct receipt.</p>
           <button type="button" class="btn block" v-if="b.canPay" @click="$router.push({ path: '/t/bills', query: { pay: b.id } })"><span v-html="icon('pay', 20)"></span>Pay {{ rm(b.left - b.waiting) }}</button>
         </section>
 
@@ -51,7 +52,7 @@
 
         <section class="card pad" v-if="b.payments.length">
           <b class="sec">Payments</b>
-          <div class="kv" v-for="(p, i) in b.payments" :key="i"><span>{{ dmy(p.date) }}{{ p.mode ? ' · ' + p.mode : '' }}<span class="tag sm" :class="p.status === 'Paid' ? 'green' : 'amber'">{{ p.status }}</span></span><span class="num">{{ rm(p.amount) }}</span></div>
+          <div class="kv" v-for="(p, i) in b.payments" :key="i"><span>{{ dmy(p.date) }}{{ p.mode ? ' · ' + p.mode : '' }}<span class="tag sm" :class="p.status === 'Paid' ? 'green' : p.status === 'Rejected' ? 'coral' : 'amber'">{{ p.status }}</span><small class="pay-why" v-if="p.reason">{{ p.reason }}</small></span><span class="num">{{ rm(p.amount) }}</span></div>
         </section>
       </div>
     </Loader>
@@ -122,6 +123,7 @@ export default {
 </script>
 
 <style scoped>
+.pay-why { display: block; margin-top: 2px; color: var(--bad); font-size: 12.5px; }
 .sum { display: grid; gap: 14px; }
 .sum-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .sum .amount { line-height: 1.15; }

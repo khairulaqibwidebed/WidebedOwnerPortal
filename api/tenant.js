@@ -47,7 +47,7 @@ import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCb, tim
 import { promisify } from 'node:util';
 import { HttpError, pms, portal, getDoc, setDoc, deleteDoc, query, batchGet, lower, myDay, send, fail } from './_lib.js';
 import { day, nightsOf } from './_data.js';
-import { cleaningInfo, requestCleaning, changeCleaning, cancelCleaning, cleaningSlip, cleaningPaid } from './_cleaning.js';
+import { cleaningInfo, requestCleaning, changeCleaning, cancelCleaning, cleaningSlip, cleaningPaid, cleaningCash } from './_cleaning.js';
 import { issuesInfo, raiseIssue, issuePhoto, issueChat, issueSend, issuePic } from './_issues.js';
 import { billsInfo, billSlip, billPaid, billDetail } from './_bills.js';
 
@@ -292,9 +292,9 @@ export default async function handler(req, res) {
       case 'stay': { const { b, w } = await tenantOf(req); return send(res, 200, { stay: await stay(b, w) }); }
       // Stage 2 (2 Dec 2026): Cleaning (api/_cleaning.js). Every change answers with the page's fresh state.
       case 'cleaning': { const { b } = await tenantOf(req); return send(res, 200, await cleaningInfo(b)); }
-      case 'cleaningRequest': case 'cleaningChange': case 'cleaningCancel': case 'cleaningPaid': {
+      case 'cleaningRequest': case 'cleaningChange': case 'cleaningCancel': case 'cleaningPaid': case 'cleaningCash': {
         const { b } = await tenantOf(req);
-        const run = { cleaningRequest: requestCleaning, cleaningChange: changeCleaning, cleaningCancel: cancelCleaning, cleaningPaid }[body.action];
+        const run = { cleaningRequest: requestCleaning, cleaningChange: changeCleaning, cleaningCancel: cancelCleaning, cleaningPaid, cleaningCash }[body.action];
         await run(b, body);
         return send(res, 200, await cleaningInfo(b));
       }

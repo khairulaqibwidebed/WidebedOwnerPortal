@@ -180,3 +180,6 @@ Page `/t/bills` (tab Bills, tile on My stay). Code: `api/_bills.js`, `src/pages/
   (or Partly paid). Deleting the payment makes the bills payable again.
 - Bank details: PMS Settings > Branch Management > a branch > Payment (new Bank and Account no. boxes, PMS rules Draft 1.39).
   No QR and no account no. = the tenant is told to contact Widebed.
+- Bill page `/t/bills/<id>` (`src/pages/tenant/BillPage.vue`): charges, payments and the files Operations attached to the bill
+  (its Drive folder). Files open in the in-page viewer through signed 2-hour links (`/api/file?k=bill`, checked against the
+  bill's folder). Pictures are sent as Drive's resized WebP copy; Download gives the original.
