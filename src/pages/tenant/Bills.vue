@@ -131,7 +131,7 @@
             <label class="upload" :class="{ disabled: up.busy }" for="blSlip" style="width: 100%"><span v-html="icon('upload', 24)"></span><b>{{ up.file ? 'Choose a different receipt' : 'Add receipt' }}</b><span class="soft small">Picture or PDF, up to 10 MB</span></label>
             <input id="blSlip" type="file" accept="image/*,application/pdf" hidden :disabled="up.busy" @change="pickSlip" />
             <div class="slip-preview" v-if="up.file"><img v-if="up.preview" :src="up.preview" alt="Your receipt" /><span>{{ up.file.name }}</span></div>
-            <button type="button" class="btn block" :class="{ 'is-busy': up.busy }" :disabled="!up.file || up.busy" @click="sendReceipt">{{ up.busy ? `Sending… ${up.pct}%` : 'Send receipt' }}</button>
+            <button type="button" class="btn block" :class="{ 'is-busy': up.busy, 'up-bar': up.busy }" :style="{ '--p': up.pct / 100 }" :disabled="!up.file || up.busy" @click="sendReceipt">{{ up.busy ? `Sending… ${up.pct}%` : 'Send receipt' }}</button>
             <p class="soft small">Widebed checks every payment. Your bill shows Paid once the money is confirmed.</p>
           </section>
           <p class="soft small" v-if="method && !(total > 0)">Tick at least one bill to pay.</p>
@@ -143,6 +143,7 @@
 </template>
 
 <script>
+import { fakeProgress } from '@/lib/progress.js';
 import Loader from '@/components/Loader.vue';
 import PayMethodSheet from '@/components/PayMethodSheet.vue';
 import { tcall, tenant } from '@/lib/tenant.js';
@@ -272,25 +273,26 @@ export default {
       const u = this.up, file = u.file; if (!file || u.busy) return;
       const billIds = this.picked.map(b => b.id), method = this.method, amount = this.total, account = this.acct;
       if (!billIds.length) return (u.error = 'Tick at least one bill to pay.');
-      u.error = ''; u.busy = true; u.pct = 0;
+      u.error = ''; u.busy = true;
+      const bar = fakeProgress(n => (u.pct = n));
       try {
         const s = await tcall('billSlip', { billIds, method, name: file.name, mimeType: file.type, size: file.size });
         await new Promise((resolve, reject) => {
           const x = new XMLHttpRequest();
           x.open('PUT', s.uploadUrl);
-          x.upload.onprogress = ev => { if (ev.lengthComputable) u.pct = Math.round(ev.loaded / ev.total * 100); };
           x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error('The upload failed. Please try again.')));
           x.onerror = () => reject(new Error('The upload failed. Check your connection and try again.'));
           x.send(file);
         });
         const info = await tcall('billPaid', { billIds, method, account, payId: s.payId, month: s.month, sig: s.sig });
+        await bar.done();
         this.paying = false; this.clearSlip(); this.apply(info);
         this.msg = `Receipt for ${rm(amount)} sent. Widebed will check it and mark your bill paid.`;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } catch (err) {
         if (err.signedOut) return this.$router.replace({ path: '/t/login', query: { note: err.code || 'signin' } });
         u.error = err.message; if (err.status === 409) this.quiet();
-      } finally { u.busy = false; }
+      } finally { bar.stop(); u.busy = false; }
     }
   }
 };
