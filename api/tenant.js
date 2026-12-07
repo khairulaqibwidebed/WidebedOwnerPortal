@@ -8,6 +8,10 @@
 //   issues / issueRaise { title, area, body, phone?, rid?, month?, sig? } -> { areas, issues, canNew }   Issues (api/_issues.js)
 //   issuePhoto { name, mimeType, size, rid?, month?, sig? } -> { uploadUrl, rid, month, sig }
 //   issueChat { requestId } / issueSend { requestId, text, image? } -> { canSend, messages }; issuePic { requestId, messageId } -> { data }
+//   bills -> { bills, toPay, pay }   Utility bills (api/_bills.js, 7 Dec 2026): the PMS bills of this booking
+//   billSlip { billIds, method, name, mimeType, size, payId?, month?, sig? } -> { uploadUrl, payId, month, sig }
+//   billPaid { billIds, method, payId, month, sig } -> { bills, toPay, pay }   receipt -> PMS Offline Payments (Pending)
+//   bill { billId } -> { bill }   one bill with its payments and files (signed /api/file?k=bill links, 2 hours)
 // The automation (Widebed's own check-in email system):
 //   issue { bookingNo }   header X-Automation-Key: <TENANT_AUTOMATION_KEY>
 //                                         -> { bookingNo, password, link, loginFrom, loginUntil }
@@ -45,6 +49,7 @@ import { HttpError, pms, portal, getDoc, setDoc, deleteDoc, query, batchGet, low
 import { day, nightsOf } from './_data.js';
 import { cleaningInfo, requestCleaning, changeCleaning, cancelCleaning, cleaningSlip, cleaningPaid } from './_cleaning.js';
 import { issuesInfo, raiseIssue, issuePhoto, issueChat, issueSend, issuePic } from './_issues.js';
+import { billsInfo, billSlip, billPaid, billDetail } from './_bills.js';
 
 const scrypt = promisify(scryptCb);
 const DEFAULT_DAYS_AFTER = 30, DAYS_BEFORE = 1, MAX_DAYS_AFTER = 365;
@@ -303,6 +308,12 @@ export default async function handler(req, res) {
         return send(res, 200, await { issueChat, issueSend, issuePic }[body.action](b, body));
       }
       case 'issueRaise': { const { b } = await tenantOf(req); await raiseIssue(b, body); return send(res, 200, await issuesInfo(b)); }
+
+      // Utility bills (7 Dec 2026): bills Operations save in the PMS; paid by QR or bank transfer with a receipt (api/_bills.js)
+      case 'bills': { const { b } = await tenantOf(req); return send(res, 200, await billsInfo(b)); }
+      case 'bill': { const { b } = await tenantOf(req); return send(res, 200, await billDetail(b, body)); }
+      case 'billSlip': { const { b } = await tenantOf(req); return send(res, 200, await billSlip(b, body, String(req.headers.origin || ''))); }
+      case 'billPaid': { const { b } = await tenantOf(req); await billPaid(b, body); return send(res, 200, await billsInfo(b)); }
 
       case 'issue': {
         const key = String(req.headers['x-automation-key'] || ''), want = secret('TENANT_AUTOMATION_KEY');

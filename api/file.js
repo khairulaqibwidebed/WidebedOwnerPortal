@@ -4,8 +4,12 @@
 // a paid statement / visible ticket of THIS owner's units. Supports Range requests so videos play on phones.
 // (The token travels in the address because <img>, <video> and downloads cannot send headers; it is a short-lived
 // Firebase ID token and the address is only ever used on this site.)
-import { HttpError, caller, ownerOf, driveToken, fileMeta, payslipFolder, dg, DRIVE_API, fail } from './_lib.js';
+// k=bill (7 Dec 2026): a utility bill's attachment for a TENANT (no Firebase account): &e=<expiry ms>&s=<signature> made by
+// api/_bills.js billDetail for that tenant's own bill. The file must still sit in the bill's Drive folder.
+import { timingSafeEqual } from 'node:crypto';
+import { HttpError, caller, ownerOf, driveToken, fileMeta, payslipFolder, dg, DRIVE_API, fail, pms, getDoc } from './_lib.js';
 import { load, ticketOf, statementOf } from './_data.js';
+import { folderIdOf, signFile } from './_bills.js';
 
 export const config = { maxDuration: 60 };
 
@@ -23,16 +27,18 @@ function keep(key, v) {
   while (kept.size > KEEP_MAX || keptBytes() > KEEP_BYTES) kept.delete(kept.keys().next().value);
 }
 // Drive's resized copy of an image, from its thumbnail link: { buf, type } or null (no thumbnail, Drive refused it, not an image)
-async function resized(tok, file, link, w, parents) {
+// webp (7 Dec 2026, tenant bill files): Drive's copy as WebP (the -rw option), much smaller than PNG or JPEG
+async function resized(tok, file, link, w, parents, webp = false) {
   if (!link) return null;
   try {
     // the link ends in a size such as =s220; ask for the width instead (Drive never makes it bigger than the original)
-    const url = /=s\d+(-[a-z0-9-]+)?$/i.test(link) ? link.replace(/=s\d+(-[a-z0-9-]+)?$/i, `=w${w}`) : `${link}=w${w}`;
+    const opt = `=w${w}${webp ? '-rw' : ''}`;
+    const url = /=s\d+(-[a-z0-9-]+)?$/i.test(link) ? link.replace(/=s\d+(-[a-z0-9-]+)?$/i, opt) : `${link}${opt}`;
     const r = await fetch(url, { headers: { Authorization: `Bearer ${tok}` } });
     const type = r.headers.get('content-type') || '';
     if (!r.ok || !/^image\//.test(type)) { r.body?.cancel?.(); return null; }
     const v = { buf: Buffer.from(await r.arrayBuffer()), type, at: Date.now(), parents: parents || [] };
-    keep(`${file}|${w}`, v);
+    keep(`${file}|${w}${webp ? '|webp' : ''}`, v);
     return v;
   } catch { return null; }
 }
@@ -45,6 +51,35 @@ function sendPhoto(res, t) {
   res.end(t.buf);
 }
 
+// A tenant's utility bill file: signed link still valid, file inside the bill's folder, then streamed like the others
+async function billFile(req, res, u, billId, file) {
+  const exp = Number(u.searchParams.get('e')), sig = String(u.searchParams.get('s') || '');
+  const want = Buffer.from(signFile(billId, file, exp)), got = Buffer.from(sig);
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(billId) || !(exp > Date.now()) || want.length !== got.length || !timingSafeEqual(want, got)) throw new HttpError(403, 'This link has ended. Open the bill again.');
+  const bill = await getDoc(pms(), `utilityBills/${billId}`), folder = folderIdOf(bill?.driveFolder || bill?.invoiceLink);
+  // Pictures (7 Dec 2026): &w=600 (the squares on the bill page) or 1600 (the viewer) come as Drive's resized WebP copy, kept
+  // here 10 minutes like building photos; &dl=1 (Download) always sends the original file
+  const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : 0, small = w && !u.searchParams.has('dl') && !req.headers.range;
+  const hit = small && kept.get(`${file}|${w}|webp`);
+  if (hit && Date.now() - hit.at < KEEP_MS && folder && hit.parents.includes(folder)) return sendPhoto(res, hit);
+  const tok = await driveToken();
+  const meta = await (await dg(`${DRIVE_API}/files/${file}?fields=id,name,mimeType,size,parents,thumbnailLink&supportsAllDrives=true`, tok)).json();
+  if (!folder || !(meta.parents || []).includes(folder)) throw new HttpError(404, 'Not found.');
+  if (small && /^image\//.test(meta.mimeType || '')) {
+    const t = await resized(tok, file, meta.thumbnailLink, w, meta.parents, true);
+    if (t) return sendPhoto(res, t);
+  }
+  const r = await dg(`${DRIVE_API}/files/${file}?alt=media&supportsAllDrives=true`, tok, { headers: { 'Accept-Encoding': 'identity', ...(req.headers.range ? { Range: req.headers.range } : {}) } });
+  res.status(r.status);
+  res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
+  res.setHeader('Content-Disposition', `${u.searchParams.has('dl') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(meta.name || 'file')}`);
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('Accept-Ranges', 'bytes');
+  for (const h of ['content-length', 'content-range']) if (r.headers.get(h)) res.setHeader(h, r.headers.get(h));
+  for await (const chunk of r.body) res.write(chunk);
+  res.end();
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method !== 'GET') throw new HttpError(405, 'GET only.');
@@ -52,6 +87,7 @@ export default async function handler(req, res) {
     const kind = u.searchParams.get('k'), id = u.searchParams.get('id') || '', f = u.searchParams.get('f') || '';
     const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : PHOTO_WIDTH;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(f)) throw new HttpError(400, 'Bad request.');
+    if (kind === 'bill') return await billFile(req, res, u, id, f);
     const user = await caller(req, u.searchParams.get('t') || '');
     const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     const { rows } = await load(owner);

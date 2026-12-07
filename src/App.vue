@@ -86,6 +86,7 @@ export default {
       tenantTabs: [
         { to: '/t/stay', label: 'My stay', icon: 'home' },
         { to: '/t/cleaning', label: 'Cleaning', icon: 'broom' },
+        { to: '/t/bills', label: 'Bills', icon: 'doc' },
         { to: '/t/issues', label: 'Issues', icon: 'wrench' },
         { to: '/t/help', label: 'Help', icon: 'help' }
       ],

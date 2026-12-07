@@ -39,7 +39,10 @@
           <button type="button" :class="{ on: tab === 'past' }" :aria-pressed="String(tab === 'past')" @click="tab = 'past'">Past {{ pastList.length }}</button>
         </div>
 
-        <article v-for="t in shown" :key="t.requestId || t.id" class="card pad is-card">
+        <!-- 7 Dec 2026: the whole card opens the chat when the report has one (the Reply / View chat links still work too) -->
+        <article v-for="t in shown" :key="t.requestId || t.id" class="card pad is-card" :class="{ tap: hasPage(t) }"
+          :role="hasPage(t) ? 'link' : null" :tabindex="hasPage(t) ? 0 : null" :aria-label="hasPage(t) ? 'Open ' + t.title : null"
+          @click="openCard(t, $event)" @keydown.enter.self="openCard(t, $event)">
           <div class="is-top">
             <span class="is-ic" v-html="icon(AREA_ICON[t.area] || 'wrench', 22)" aria-hidden="true"></span>
             <div class="is-name"><b>{{ t.title }}</b><span class="soft small">{{ meta(t) }}</span></div>
@@ -65,7 +68,6 @@
         </article>
 
         <div v-if="!shown.length && !open" class="card empty"><span v-html="icon('wrench', 28)"></span><span>{{ tab === 'past' ? 'Nothing here yet. Finished reports move here.' : 'You have no open issues.' }}</span></div>
-        <button v-if="!open && info.canNew" type="button" class="btn block report low" @click="start"><span v-html="icon('plus', 20)"></span>Report an issue</button>
       </div>
     </Loader>
   </div>
@@ -134,6 +136,12 @@ export default {
   },
   unmounted() { this.dropDraft?.(); this.clearPhotos(); },
   methods: {
+    hasPage(t) { return !!(t.requestId && (t.canChat || t.hasChat)); },
+    // A tap on the card opens the chat page; taps on its own links are left to them
+    openCard(t, e) {
+      if (!this.hasPage(t) || (e.target.closest && e.target.closest('a, button'))) return;
+      this.$router.push('/t/issues/' + t.requestId);
+    },
     icon,
     when: dateTime,
     meta(t) { return [t.id, t.area, this.day(t.date), t.photos ? t.photos + (t.photos === 1 ? ' photo' : ' photos') : ''].filter(Boolean).join(' · '); },
@@ -221,9 +229,11 @@ export default {
 .shot.add { margin: 0; display: grid; place-content: center; justify-items: center; gap: 4px; background: var(--tint); color: var(--accent-ink); font-size: 13px; cursor: pointer; }
 .shot.add.disabled { opacity: .5; pointer-events: none; }
 .is-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.report.low { display: none; }
 .is-tabs { padding: 2px; }
 .is-card { display: grid; gap: 12px; }
+.is-card.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .15s var(--ease), box-shadow .15s var(--ease); }
+.is-card.tap:active { transform: scale(.985); }
+.is-card.tap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .is-top { display: flex; align-items: flex-start; gap: 12px; }
 .is-ic { width: 44px; height: 44px; flex: none; border-radius: 13px; display: flex; align-items: center; justify-content: center; background: var(--tint); color: var(--accent-ink); }
 .is-name { flex: 1; min-width: 0; display: grid; gap: 1px; }
@@ -238,9 +248,11 @@ export default {
 .is-msg p { margin: 2px 0 0; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .is-view { justify-self: end; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 14px; font-weight: 700; color: var(--accent); }
 @media (max-width: 640px) {
-  .report.top { display: none; }
-  /* Within thumb reach, just above the bottom tabs */
-  .report.low { display: flex; position: sticky; bottom: calc(78px + env(safe-area-inset-bottom)); z-index: 5; box-shadow: 0 8px 20px rgba(122,74,58,.28); }
+  /* 7 Dec 2026 (Khairul, after a Codex design review): phones use the same small button beside the heading as desktop
+     (was a full-width red bar that competed with each card's Reply button) */
+  .is-head { flex-wrap: nowrap; align-items: center; }
+  .is-head > div { min-width: 0; }
+  .report.top { flex: none; min-height: 40px; padding: 0 14px; gap: 6px; font-size: 14px; white-space: nowrap; }
   .is-msg { flex-direction: column; align-items: stretch; }
 }
 </style>

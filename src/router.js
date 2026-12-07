@@ -27,6 +27,8 @@ const routes = [
   { path: '/t', redirect: '/t/stay' },
   { path: '/t/stay', component: () => import('@/pages/tenant/Stay.vue'), meta: { tenant: true, title: 'My stay' } },
   { path: '/t/cleaning', component: () => import('@/pages/tenant/Cleaning.vue'), meta: { tenant: true, title: 'Cleaning' } },
+  { path: '/t/bills', component: () => import('@/pages/tenant/Bills.vue'), meta: { tenant: true, title: 'Bills' } },
+  { path: '/t/bills/:id', component: () => import('@/pages/tenant/BillPage.vue'), meta: { tenant: true, title: 'Bill' } },
   { path: '/t/issues', component: () => import('@/pages/tenant/Issues.vue'), meta: { tenant: true, title: 'Issues' } },
   { path: '/t/issues/:id', component: () => import('@/pages/tenant/IssueChatPage.vue'), meta: { tenant: true, title: 'Chat' } },
   { path: '/t/help', component: () => import('@/pages/tenant/Help.vue'), meta: { tenant: true, title: 'Help' } },
