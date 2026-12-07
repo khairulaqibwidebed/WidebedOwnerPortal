@@ -11,13 +11,14 @@
 //   4. Accounting check the money came in and set the payment to Checked on Offline Payments. The PMS then links the payment to
 //      those bills in the same save (OfflinePayments.vue checkTenantBills) and the bills become Paid (or Partly paid).
 //   While a payment waits, its bills show "Receipt sent, being checked" and can't be paid again here. If Accounting delete the
-//   payment (the money never came), the bills can be paid again.
+//   payment (the money never came), the bills can be paid again. Same if Accounting set it to Rejected with a reason (7 Dec 2026):
+//   the tenant sees the reason on the bill and can pay or upload again.
 //
-// Bank details and QR: branchPay/{branchId} { accountName, bankName, accountNo, hasQr } and branchPay/{branchId}/files/qr
+// Bank details and QR: branchPay/{branchId} { accountName, bankName, accountNo, accounts (more accounts, 7 Dec), hasQr } and branchPay/{branchId}/files/qr
 // (PMS Settings > Branch Management > Payment), for the branch that holds the booking's property.
 import { createHmac } from 'node:crypto';
 import { HttpError, pms, getDoc, query, commit, myDay, driveToken, dg, listFolder, DRIVE_API } from './_lib.js';
-import { UPLOAD, monthFolder, payFolder, newId } from './_cleaning.js';
+import { UPLOAD, monthFolder, payFolder, newId, bankAccounts } from './_cleaning.js';
 
 // KEEP IN STEP with the PMS src/lib/utility-bills.js (KINDS, billOf, statusOf)
 const KINDS = { electricity: 'Electricity', water: 'Water', sewerage: 'Sewerage', internet: 'Internet' };
@@ -41,15 +42,20 @@ async function ctx(b) {
   const k = pms();
   const [bills, pays] = await Promise.all([
     query(k, 'utilityBills', [['bookingId', 'EQUAL', b.id]], 200),
-    query(k, 'offlinePayments', [['bookingId', 'EQUAL', b.id]], 500, ['status', 'tenantBills', 'billIds', 'parts', 'amount', 'date', 'mode', 'createdAt'])]);
+    query(k, 'offlinePayments', [['bookingId', 'EQUAL', b.id]], 500, ['status', 'tenantBills', 'billIds', 'parts', 'amount', 'date', 'mode', 'createdAt', 'rejectReason', 'verifiedDate'])]);
   const list = bills.map(billOf).filter(x => x.total > 0)
     .sort((x, y) => firstDate(y).localeCompare(firstDate(x)) || String(y.lodgedAt).localeCompare(String(x.lodgedAt)));
   // A portal payment not yet linked (Checked links it, and then the bill's own paid amount shows it)
   const waiting = pays.filter(p => Array.isArray(p.tenantBills) && p.tenantBills.length && !(p.billIds || []).length && WAITING.includes(p.status));
   const held = {};
   for (const p of waiting) for (const x of p.tenantBills) held[x.billId] = r2((held[x.billId] || 0) + r2(x.amount));
-  return { k, list, held, waiting, pays };
+  // 7 Dec 2026: receipts Accounting rejected (PMS Offline Payments, with a reason). They hold nothing, so the bill can be paid again.
+  const rejected = pays.filter(p => Array.isArray(p.tenantBills) && p.tenantBills.length && !(p.billIds || []).length && p.status === 'Rejected')
+    .sort((p, q) => String(q.verifiedDate || q.date || '').localeCompare(String(p.verifiedDate || p.date || '')));
+  return { k, list, held, waiting, pays, rejected };
 }
+const billPart = (p, id) => r2(p.tenantBills.filter(t => t.billId === id).reduce((a, t) => a + (Number(t.amount) || 0), 0));
+const rejText = p => String(p.rejectReason || '').slice(0, 500);
 
 async function branchPay(b, withQr) {
   if (!b.propertyId) return null;
@@ -58,13 +64,17 @@ async function branchPay(b, withQr) {
   const bp = br ? await getDoc(k, `branchPay/${br.id}`) : null;
   if (!bp) return null;
   const qr = withQr && bp.hasQr ? String((await getDoc(k, `branchPay/${br.id}/files/qr`))?.data || '') : '';
-  return { accountName: String(bp.accountName || ''), bankName: String(bp.bankName || ''), accountNo: String(bp.accountNo || ''), qrOk: !!bp.hasQr, qr };
+  // 7 Dec 2026: every bank account the tenant may pick, with its logo (bankAccounts in _cleaning.js, shared with cleaning)
+  const accounts = bankAccounts(bp);
+  return { accountName: String(bp.accountName || ''), bankName: String(bp.bankName || ''), accountNo: String(bp.accountNo || ''), accounts, qrOk: !!bp.hasQr, qr };
 }
 
 // One bill as the tenant sees it
 const shown = (c, x) => {
   const waiting = r2(Math.min(x.left, c.held[x.id] || 0));
-  return { id: x.id, lines: x.lines.map(l => ({ kind: l.kind, label: KINDS[l.kind] || l.kind, from: l.from, to: l.to, amount: l.amount })),
+  // The latest rejected receipt, only while the bill is still open and nothing newer is being checked
+  const rj = x.left > 0.004 && waiting <= 0.004 ? c.rejected.find(p => p.tenantBills.some(t => t.billId === x.id)) : null;
+  return { rejected: rj ? { date: rj.date || '', amount: billPart(rj, x.id), reason: rejText(rj) } : null, id: x.id, lines: x.lines.map(l => ({ kind: l.kind, label: KINDS[l.kind] || l.kind, from: l.from, to: l.to, amount: l.amount })),
     total: x.total, paid: x.paid, left: x.left, status: x.status, waiting, canPay: x.left > 0.004 && waiting < x.left - 0.004, lodgedAt: x.lodgedAt };
 };
 
@@ -74,9 +84,9 @@ export async function billsInfo(b) {
   const bills = c.list.map(x => shown(c, x));
   const due = bills.some(x => x.canPay);
   const pay = due ? await branchPay(b, true).catch(e => { console.error('[tenant bills] branch pay', e.message); return null; }) : null;
-  const ways = { qr: !!pay?.qrOk && !!pay?.qr, bank: !!pay?.accountNo };
+  const ways = { qr: !!pay?.qrOk && !!pay?.qr, bank: !!pay?.accounts?.length };
   return { bills, toPay: r2(bills.reduce((a, x) => a + (x.canPay ? x.left - x.waiting : 0), 0)),
-    pay: due ? { ...ways, qr: ways.qr ? pay.qr : '', accountName: pay?.accountName || '', bankName: pay?.bankName || '', accountNo: ways.bank ? pay.accountNo : '' } : null };
+    pay: due ? { ...ways, qr: ways.qr ? pay.qr : '', accountName: pay?.accountName || '', bankName: pay?.bankName || '', accountNo: pay?.accountNo || '', accounts: pay?.accounts || [] } : null };
 }
 
 // The bills picked, checked against what is still payable: [{ bill, amount }]
@@ -133,18 +143,25 @@ export async function billPaid(b, body) {
   const [prop, contact] = await Promise.all([b.propertyId ? getDoc(c.k, `properties/${b.propertyId}`) : null,
     getDoc(c.k, b.tenantId ? `tenants/${b.tenantId}/private/contact` : `offlineBookings/${b.id}/private/contact`).catch(() => null)]);
   const state = prop?.state || prop?.info?.state || '', amount = r2(list.reduce((a, x) => a + x.amount, 0));
+  // 7 Dec 2026: which bank account the tenant says they paid into (body.account = its place in the list they were shown)
+  let to = '';
+  if (method === 'bank') {
+    const accts = (await branchPay(b, false).catch(() => null))?.accounts || [], i = Number(body.account);
+    const a = Number.isInteger(i) && i >= 0 ? accts[i] : accts[0];
+    if (a) to = ` to ${[a.bankName, a.accountNo].filter(Boolean).join(' ')}`;
+  }
   const guest = String(contact?.name || '').trim().slice(0, 120);
   // Same layout as purposeText() in the PMS: "Utilities RM 94.00:" then each line numbered with its dates
   const lines = list.flatMap(x => x.bill.lines);
   const purpose = [`Utilities ${money(amount)}:`, ...lines.map((l, i) => `${i + 1}. ${KINDS[l.kind] || l.kind} ${dmy(l.from)} - ${dmy(l.to)} · ${money(l.amount)}`),
-    `Paid by ${method === 'qr' ? 'QR' : 'bank transfer'} on the tenant portal`].join('\n').slice(0, 1000);
+    `Paid by ${method === 'qr' ? 'QR' : 'bank transfer' + to} on the tenant portal`].join('\n').slice(0, 1000);
   await commit(c.k, [
     { path: `offlinePayments/${payId}`, exists: false, now: ['createdAt'], data: { ...(state ? { state } : {}), kind: 'utilities', source: 'tenantPortal', date: myDay(), amount,
       bookingId: b.id, bookingNo: b.bookingNo || '', propertyId: b.propertyId || '', propertyName: b.propertyName || '', unitCode: b.unitCode || '', guest,
       purpose, mode: METHODS[method], bankRef: '', docsLink: `https://drive.google.com/drive/folders/${folderId}`, remarks: '', status: 'Pending', verifiedByName: '', verifiedDate: '',
       parts: [{ type: 'utilities', amount, bills: [] }], billIds: [], tenantBills: list.map(x => ({ billId: x.bill.id, amount: x.amount })),
       createdBy: '', submittedByName: 'Tenant portal' } },
-    note('finance', `Utility bill receipt to check: ${b.unitCode || ''}`.trim(), `${guest || 'A tenant'} (booking ${b.bookingNo || ''}) paid ${money(amount)} for ${list.length === 1 ? 'a utility bill' : list.length + ' utility bills'} by ${method === 'qr' ? 'QR' : 'bank transfer'}. Check it on Offline Payments; setting it to Checked marks the bills paid.`, payId, '/Finance/offline-payments')]);
+    note('finance', `Utility bill receipt to check: ${b.unitCode || ''}`.trim(), `${guest || 'A tenant'} (booking ${b.bookingNo || ''}) paid ${money(amount)} for ${list.length === 1 ? 'a utility bill' : list.length + ' utility bills'} by ${method === 'qr' ? 'QR' : 'bank transfer' + to}. Check it on Offline Payments; setting it to Checked marks the bills paid.`, payId, '/Finance/offline-payments')]);
 }
 
 // ---------- one bill's page (7 Dec 2026): its lines, its payments and its files ----------
@@ -166,7 +183,9 @@ export async function billDetail(b, body) {
   const payments = [
     ...linked.map(p => ({ date: p.date || '', amount: partOf(p), mode: p.mode || '', status: PAY_TEXT[p.status] || p.status || '' })),
     ...c.waiting.filter(p => p.tenantBills.some(t => t.billId === x.id)).map(p => ({ date: p.date || '', mode: p.mode || '', status: 'Being checked',
-      amount: r2(p.tenantBills.filter(t => t.billId === x.id).reduce((a, t) => a + (Number(t.amount) || 0), 0)) }))
+      amount: billPart(p, x.id) })),
+    ...c.rejected.filter(p => p.tenantBills.some(t => t.billId === x.id)).map(p => ({ date: p.date || '', mode: p.mode || '', status: 'Rejected',
+      reason: rejText(p), amount: billPart(p, x.id) }))
   ].filter(p => p.amount > 0).sort((p, q) => String(q.date).localeCompare(String(p.date)));
   let files = [], filesError = '';
   const folder = folderIdOf(x.driveFolder);

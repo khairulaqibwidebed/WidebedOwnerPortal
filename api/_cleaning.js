@@ -7,10 +7,13 @@
 //   2. Operations accept by assigning a housekeeper (status 'assigned'), or reject with a reason (PMS, Cleaning Requests).
 //   3. QR: only AFTER it is accepted, the tenant pays with the branch QR and uploads the screenshot -> offlinePayments/{payId}
 //      'Pending' for Finance, and the request gets offlinePaymentId. Cash: paid to the housekeeper after the cleaning.
+//      (7 Dec 2026) Bank transfer ('bank') works the same as QR, into one of the branch's bank accounts the tenant picks. When
+//      paying, the tenant may switch between QR and bank transfer; payMethod is set to the way they paid.
 //   4. Not paid yet: the tenant may change the day / session or cancel. Paid by QR: change only, never cancel (no refunds).
 //      Any change goes back to 'pending' (the housekeeper is taken off) for Operations to accept again; the payment stays.
 //      Changes and cancels close 24 hours before the session starts (its start time is read from the slot's time text).
 //   5. A paid request that Operations reject: the tenant picks another day (back to 'pending').
+//   6. (7 Dec 2026) Accounting reject the QR receipt on Offline Payments: the tenant sees the reason and pays again (step 3).
 // One request at a time per booking. A request is tied to its booking with linkId 'bk_<booking id>' and source 'portal'
 // (both already allowed by the PMS rules, rqKeys). tenantCleaning/{booking id} in the PMS (no rules = no browser access)
 // holds the last request id, written together with each new request so two quick taps can't make two.
@@ -92,12 +95,16 @@ async function housekeepers() {
 }
 
 // ---------- the request's state ----------
-const paidOf = r => r?.payMethod === 'qr' && !!r.offlinePaymentId;
+// 7 Dec 2026: a QR receipt Accounting rejected (PMS Offline Payments) counts as not paid: the tenant pays again, can cancel,
+// and the new payment replaces offlinePaymentId (the rejected one stays in Offline Payments). ctx() sets r.payRejected.
+// 7 Dec 2026: 'bank' (bank transfer to a branch account) works like 'qr': paid on the portal after Operations accept, with a receipt.
+const online = r => r?.payMethod === 'qr' || r?.payMethod === 'bank';
+const paidOf = r => online(r) && !!r.offlinePaymentId && !r.payRejected;
 const beforeCutoff = r => Date.now() <= sessionStart(r.date, r.slotTime) - CUTOFF_MS;
 const blocking = r => !!r && (OPEN.includes(r.status) || (r.status === 'rejected' && paidOf(r)));
 const canChange = r => !!r && ((OPEN.includes(r.status) && beforeCutoff(r)) || (r.status === 'rejected' && paidOf(r)));
 const canCancel = r => !!r && OPEN.includes(r.status) && !paidOf(r) && beforeCutoff(r);
-const needsPay = r => !!r && r.status === 'assigned' && r.payMethod === 'qr' && !r.offlinePaymentId;
+const needsPay = r => !!r && r.status === 'assigned' && online(r) && (!r.offlinePaymentId || !!r.payRejected);
 const confirmed = b => lower(b.status) !== 'pending';   // 'pending' = Awaiting payment on the PMS
 
 // Everything about one booking's cleaning, read once per call
@@ -108,7 +115,10 @@ async function ctx(b) {
     b.propertyId ? query(k, 'cleaningRequests', [['propertyId', 'EQUAL', b.propertyId], ['status', 'IN', OPEN]], 1000) : [],
     query(k, 'cleaningRequests', [['linkId', 'EQUAL', `bk_${b.id}`]], 100)]);
   const cur = mine.sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')))[0] || null;
-  return { k, cfg: configOf(cfgDoc || {}), cap, hk, open, cur };
+  // The current request's QR / bank payment, once (status for show(); Rejected frees it to be paid again)
+  const pay = online(cur) && cur.offlinePaymentId ? await getDoc(k, `offlinePayments/${cur.offlinePaymentId}`).catch(() => null) : null;
+  if (cur) cur.payRejected = pay?.status === 'Rejected';
+  return { k, cfg: configOf(cfgDoc || {}), cap, hk, open, cur, pay };
 }
 // The days the tenant may pick: check-in day to check-out day, notice / ahead days and open weekdays from the settings
 function pickDays(cfg, b, today = myDay()) {
@@ -131,6 +141,12 @@ async function availability(c, b, days, exceptId = '') {
   });
 }
 
+// The branch's bank accounts the tenant may pay into: the first (accountName / bankName / accountNo, logo bankLogo) then accounts[].
+// Shared with _bills.js. KEEP IN STEP with the PMS src/lib/branch-pay.js validLogo / MAX_ACCOUNTS.
+const logoOk = v => (typeof v === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length <= 80000 ? v : '');
+const acctOf = (x, lg, logos) => ({ accountName: String(x?.accountName || '').slice(0, 100), bankName: String(x?.bankName || '').slice(0, 60), accountNo: String(x?.accountNo || '').slice(0, 30), logo: logos ? logoOk(lg) : '' });
+export const bankAccounts = (bp, logos = true) => (bp ? [acctOf(bp, bp.bankLogo, logos), ...(Array.isArray(bp.accounts) ? bp.accounts.slice(0, 4).map(x => acctOf(x, x?.logo, logos)) : [])].filter(x => x.accountNo) : []);
+
 // ---------- price and QR (KEEP IN STEP with lib/branch-pay.js typeKey / startPrice in the PMS) ----------
 const typeKey = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'typenotset';
 function startPrice(type) {
@@ -139,6 +155,7 @@ function startPrice(type) {
   const m = /(\d+)\s*-?\s*(b|br|bed|bedroom|bedrooms)\b/.exec(t);
   return m && +m[1] >= 3 ? 150 : 100;
 }
+// withQr = the tenant has to pay now: the QR picture and the bank logos come too
 async function payInfo(b, withQr) {
   const k = pms();
   const [unit, branches] = await Promise.all([b.unitId ? getDoc(k, `units/${b.unitId}`) : null,
@@ -150,7 +167,8 @@ async function payInfo(b, withQr) {
   let amount = Number(row?.amount);
   if (!row || !Number.isFinite(amount) || amount < 0) amount = startPrice(type);
   const qr = withQr && bp?.hasQr ? String((await getDoc(k, `branchPay/${br.id}/files/qr`))?.data || '') : '';
-  return { amount: Math.round(amount * 100) / 100, accountName: bp?.accountName || '', qrOk: !!bp?.hasQr, qr };
+  const accounts = bankAccounts(bp, withQr);
+  return { amount: Math.round(amount * 100) / 100, accountName: bp?.accountName || '', qrOk: !!bp?.hasQr, qr, bankOk: accounts.length > 0, accounts };
 }
 
 // ---------- Drive: the payment screenshot (same folders as the PMS: Offline Payments / <month> / "<label> (<last 5 of id>)") ----------
@@ -178,10 +196,14 @@ export async function payFolder(tok, payId, label, month, create = true) {
 // ---------- what the tenant sees ----------
 async function show(c, r) {
   if (!r) return null;
-  let payStatus = '';
-  if (paidOf(r)) payStatus = (await getDoc(c.k, `offlinePayments/${r.offlinePaymentId}`).catch(() => null))?.status || 'Pending';
+  let payStatus = '', payRejectReason = '';
+  if (online(r) && r.offlinePaymentId) {
+    const p = r === c.cur ? c.pay : await getDoc(c.k, `offlinePayments/${r.offlinePaymentId}`).catch(() => null);
+    payStatus = p?.status || 'Pending';
+    if (payStatus === 'Rejected') payRejectReason = String(p?.rejectReason || '').slice(0, 500);   // 7 Dec 2026: Accounting rejected the QR receipt
+  }
   return { id: r.id, status: r.status, date: r.date, slotId: r.slotId, slotLabel: r.slotLabel || '', slotTime: r.slotTime || '', typeLabel: r.typeLabel || '',
-    payMethod: r.payMethod || '', amount: Number.isFinite(r.amount) ? r.amount : null, paid: paidOf(r), payStatus,
+    payMethod: r.payMethod || '', amount: Number.isFinite(r.amount) ? r.amount : null, paid: paidOf(r), payStatus, payRejectReason,
     rejectReason: r.status === 'rejected' ? r.rejectReason || '' : '', cancelledByTenant: r.status === 'cancelled' && /tenant/i.test(r.closedByName || ''),
     canChange: canChange(r), canCancel: canCancel(r), needsPay: needsPay(r),
     changeUntil: OPEN.includes(r.status) ? new Date(sessionStart(r.date, r.slotTime) - CUTOFF_MS).toISOString() : '' };
@@ -192,7 +214,7 @@ export async function cleaningInfo(b) {
   const c = await ctx(b);
   if (!confirmed(b)) return { enabled: false, reason: 'You can ask for a cleaning once your booking is confirmed.', request: await show(c, c.cur) };
   const days = await availability(c, b, pickDays(c.cfg, b), canChange(c.cur) ? c.cur.id : '');
-  const pay = await payInfo(b, needsPay(c.cur)).catch(e => { console.error('[tenant cleaning] price', e.message); return { amount: null, accountName: '', qrOk: false, qr: '' }; });
+  const pay = await payInfo(b, needsPay(c.cur)).catch(e => { console.error('[tenant cleaning] price', e.message); return { amount: null, accountName: '', qrOk: false, qr: '', bankOk: false, accounts: [] }; });
   return { enabled: true, slots: c.cfg.slots.map(s => ({ id: s.id, label: s.label, time: s.time || '' })), types: c.cfg.types.map(t => ({ id: t.id, label: t.label, add: typeAdd(t) })),
     note: c.cfg.note, days, request: await show(c, c.cur), canNew: !blocking(c.cur), pay };
 }
@@ -226,9 +248,10 @@ export async function requestCleaning(b, body) {
   const type = c.cfg.types.find(t => t.id === String(body.typeId || '')) || (c.cfg.types.length === 1 ? c.cfg.types[0] : null);
   if (!type) throw new HttpError(400, 'Please choose the type of cleaning.');
   const payMethod = String(body.payMethod || '');
-  if (!['cash', 'qr'].includes(payMethod)) throw new HttpError(400, 'Please choose how you will pay: Cash or QR.');
+  if (!['cash', 'qr', 'bank'].includes(payMethod)) throw new HttpError(400, 'Please choose how you will pay: Cash, QR or bank transfer.');
   const pay = await payInfo(b, false);
-  if (payMethod === 'qr' && !pay.qrOk) throw new HttpError(400, 'QR payment is not available for this unit. Please choose Cash.');
+  if (payMethod === 'qr' && !pay.qrOk) throw new HttpError(400, 'QR payment is not available for this unit. Please choose another way.');
+  if (payMethod === 'bank' && !pay.bankOk) throw new HttpError(400, 'Bank transfer is not available for this unit. Please choose another way.');
   const phone = String(body.phone || '').trim().slice(0, 30), notes = String(body.notes || '').trim().slice(0, 500);
   if (phone && !/^[0-9+()\-\s]{6,30}$/.test(phone)) throw new HttpError(400, 'Check the phone number.');
   const who = await contactOf(b), name = String(who.name || '').trim().slice(0, 120) || 'Tenant';
@@ -240,7 +263,7 @@ export async function requestCleaning(b, body) {
   await commit(c.k, [
     { path: `cleaningRequests/${id}`, data: rec, exists: false, now: ['createdAt', 'updatedAt'] },
     { path: `tenantCleaning/${b.id}`, data: { lastRequestId: id, bookingNo: rec.bookingRef }, ...(lock ? { updateTime: lock.updateTime } : { exists: false }) },
-    note('operations', null, `Cleaning request: ${rec.unitCode || 'a unit'}`, `${name} (booking ${rec.bookingRef}) asked for ${type.label} on ${dayText(date)} (${slot.label}), paying by ${payMethod === 'qr' ? 'QR after you accept' : 'cash after the cleaning'}. Review it on Cleaning Requests.`, id)]);
+    note('operations', null, `Cleaning request: ${rec.unitCode || 'a unit'}`, `${name} (booking ${rec.bookingRef}) asked for ${type.label} on ${dayText(date)} (${slot.label}), paying by ${payMethod === 'qr' ? 'QR after you accept' : payMethod === 'bank' ? 'bank transfer after you accept' : 'cash after the cleaning'}. Review it on Cleaning Requests.`, id)]);
 }
 
 export async function changeCleaning(b, body) {
@@ -253,14 +276,14 @@ export async function changeCleaning(b, body) {
   const writes = [{ path: `cleaningRequests/${r.id}`, mask: true, updateTime: t.updateTime, now: ['updatedAt'],
     data: { date, slotId: slot.id, slotLabel: String(slot.label).slice(0, 40), slotTime: String(slot.time || '').slice(0, 60), status: 'pending',
       assignedUid: '', assignedName: '', assignedBy: '', assignedByName: '', rejectReason: '', updatedBy: '', updatedByName: 'Tenant portal' } },
-    note('operations', null, `Cleaning changed: ${r.unitCode || 'a unit'}`, `${r.tenantName || 'The tenant'} moved their cleaning from ${dayText(r.date)} (${r.slotLabel}) to ${dayText(date)} (${slot.label})${paidOf(r) ? ' (already paid by QR)' : ''}. Please accept it again on Cleaning Requests.`, r.id)];
+    note('operations', null, `Cleaning changed: ${r.unitCode || 'a unit'}`, `${r.tenantName || 'The tenant'} moved their cleaning from ${dayText(r.date)} (${r.slotLabel}) to ${dayText(date)} (${slot.label})${paidOf(r) ? ' (already paid)' : ''}. Please accept it again on Cleaning Requests.`, r.id)];
   if (r.status === 'assigned' && r.assignedUid) writes.push(note('', r.assignedUid, `Cleaning moved: ${r.unitCode || ''}`, `The tenant moved the cleaning on ${dayText(r.date)} (${r.slotLabel}). It is no longer yours unless Operations assign it again.`, r.id));
   await commit(c.k, writes);
 }
 
 export async function cancelCleaning(b) {
   const c = await ctx(b), r = c.cur;
-  if (paidOf(r)) throw new HttpError(400, 'A cleaning paid by QR cannot be cancelled. You can change the day instead.');
+  if (paidOf(r)) throw new HttpError(400, 'A paid cleaning cannot be cancelled. You can change the day instead.');
   if (!canCancel(r)) throw new HttpError(400, 'This cleaning can no longer be cancelled here (24 hours before it starts). Please contact Widebed.');
   const t = await getDocTimed(c.k, `cleaningRequests/${r.id}`);
   const writes = [{ path: `cleaningRequests/${r.id}`, mask: true, updateTime: t.updateTime, now: ['closedAt', 'updatedAt'],
@@ -270,14 +293,14 @@ export async function cancelCleaning(b) {
   await commit(c.k, writes);
 }
 
-// ---------- QR payment after Operations accept ----------
+// ---------- QR or bank transfer payment after Operations accept ----------
 const PAY_ID = /^[A-Za-z0-9]{20}$/, MONTH_OK = /^\d{4}-\d{2} [A-Za-z]+$/;
 const signPay = (reqId, payId, month) => createHmac('sha256', process.env.TENANT_SESSION_SECRET || '').update(`cleaning-pay:${reqId}:${payId}:${month}`).digest('base64url').slice(0, 32);
 const payLabel = r => `${myDay()} Cleaning ${r.unitCode || ''} ${r.tenantName || ''}`;
 // Opens a Drive upload for the payment screenshot. Sending back the payId / month / sig it gave adds to the same folder.
 export async function cleaningSlip(b, body, origin) {
   const c = await ctx(b), r = c.cur;
-  if (!needsPay(r)) throw new HttpError(400, 'There is no QR payment to make right now.');
+  if (!needsPay(r)) throw new HttpError(400, 'There is no payment to make right now.');
   const mime = String(body.mimeType || '');
   if (!/^image\/[a-z0-9.+-]+$/i.test(mime) && mime !== 'application/pdf') throw new HttpError(400, 'Upload a picture or PDF of your payment.');
   if (Number(body.size) > 10 * 1024 * 1024) throw new HttpError(400, 'That file is too big (10 MB at most).');
@@ -292,22 +315,46 @@ export async function cleaningSlip(b, body, origin) {
 // After the upload: the payment goes to Offline Payments as Pending for Finance, and the request is marked paid
 export async function cleaningPaid(b, body) {
   const c = await ctx(b), r = c.cur;
-  if (!needsPay(r)) throw new HttpError(400, 'There is no QR payment to make right now.');
+  if (!needsPay(r)) throw new HttpError(400, 'There is no payment to make right now.');
+  // 7 Dec 2026: how they paid (QR or bank transfer; either works, whatever they picked at first) and, for a bank transfer, which account
+  const method = ['qr', 'bank'].includes(String(body.method || '')) ? String(body.method) : r.payMethod;
   const payId = String(body.payId || ''), month = String(body.month || '');
-  if (!PAY_ID.test(payId) || !MONTH_OK.test(month) || String(body.sig || '') !== signPay(r.id, payId, month)) throw new HttpError(400, 'Please upload the screenshot of your QR payment.');
+  if (!PAY_ID.test(payId) || !MONTH_OK.test(month) || String(body.sig || '') !== signPay(r.id, payId, month)) throw new HttpError(400, 'Please upload the screenshot of your payment.');
   const tok = await driveToken(), folderId = await payFolder(tok, payId, payLabel(r), month, false);
   const files = folderId ? ((await (await dg(`${DRIVE_API}/files?q=${encodeURIComponent(`'${folderId}' in parents and trashed=false`)}&fields=files(id)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files || []) : [];
-  if (!files.length) throw new HttpError(400, 'Please upload the screenshot of your QR payment.');
-  const [prop, t] = await Promise.all([b.propertyId ? getDoc(c.k, `properties/${b.propertyId}`) : null, getDocTimed(c.k, `cleaningRequests/${r.id}`)]);
+  if (!files.length) throw new HttpError(400, 'Please upload the screenshot of your payment.');
+  const [prop, t, pay] = await Promise.all([b.propertyId ? getDoc(c.k, `properties/${b.propertyId}`) : null, getDocTimed(c.k, `cleaningRequests/${r.id}`),
+    method === 'bank' ? payInfo(b, false).catch(() => null) : null]);
+  let to = '';
+  if (method === 'bank') {
+    const accts = pay?.accounts || [], i = Number(body.account), a = Number.isInteger(i) && i >= 0 && accts[i] ? accts[i] : accts[0];
+    if (a) to = ` to ${[a.bankName, a.accountNo].filter(Boolean).join(' ')}`;
+  }
+  const how = method === 'bank' ? 'bank transfer' + to : 'QR';
   const state = prop?.state || prop?.info?.state || '', amount = Number.isFinite(r.amount) ? r.amount : 0;
   await commit(c.k, [
     { path: `offlinePayments/${payId}`, exists: false, now: ['createdAt'], data: { ...(state ? { state } : {}), kind: 'cleaning', cleaningRequestId: r.id, date: myDay(), amount,
       propertyId: r.propertyId || '', propertyName: r.propertyName || '', unitCode: r.unitCode || '', guest: r.tenantName || '',
-      purpose: `Cleaning on ${r.date} (${r.slotLabel})${r.bookingRef ? ', booking ' + r.bookingRef : ''}, paid by QR on the tenant portal`.slice(0, 300),
-      mode: 'Online banking / QR', bankRef: '', docsLink: `https://drive.google.com/drive/folders/${folderId}`, remarks: '', status: 'Pending', verifiedByName: '', verifiedDate: '',
+      purpose: `Cleaning on ${r.date} (${r.slotLabel})${r.bookingRef ? ', booking ' + r.bookingRef : ''}, paid by ${how} on the tenant portal`.slice(0, 300),
+      mode: method === 'bank' ? 'Bank transfer' : 'Online banking / QR', bankRef: '', docsLink: `https://drive.google.com/drive/folders/${folderId}`, remarks: '', status: 'Pending', verifiedByName: '', verifiedDate: '',
       createdBy: '', submittedByName: 'Tenant portal' } },
-    { path: `cleaningRequests/${r.id}`, mask: true, updateTime: t.updateTime, now: ['updatedAt'], data: { offlinePaymentId: payId, updatedBy: '', updatedByName: 'Tenant portal' } },
-    note('finance', null, `QR payment to check: cleaning ${r.unitCode || ''}`, `${r.tenantName || 'A tenant'} paid RM ${amount.toFixed(2)} by QR for a cleaning on ${dayText(r.date)}. Check it on Offline Payments.`, payId,
+    { path: `cleaningRequests/${r.id}`, mask: true, updateTime: t.updateTime, now: ['updatedAt'], data: { offlinePaymentId: payId, payMethod: method, updatedBy: '', updatedByName: 'Tenant portal' } },
+    note('finance', null, `${method === 'bank' ? 'Bank transfer' : 'QR payment'} to check: cleaning ${r.unitCode || ''}`, `${r.tenantName || 'A tenant'} paid RM ${amount.toFixed(2)} by ${how} for a cleaning on ${dayText(r.date)}${r.payRejected ? ' (new receipt after the last one was rejected)' : ''}. Check it on Offline Payments.`, payId,
       { type: 'payment', link: '/Finance/offline-payments' }),
-    note('operations', null, `QR paid: cleaning ${r.unitCode || ''}`, `${r.tenantName || 'The tenant'} paid the cleaning on ${dayText(r.date)} (${r.slotLabel}) by QR. Finance will check it.`, r.id)]);
+    note('operations', null, `Paid: cleaning ${r.unitCode || ''}`, `${r.tenantName || 'The tenant'} paid the cleaning on ${dayText(r.date)} (${r.slotLabel}) by ${method === 'bank' ? 'bank transfer' : 'QR'}. Finance will check it.`, r.id)]);
+}
+
+// 7 Dec 2026 (Khairul): an accepted cleaning not paid yet (or whose receipt Accounting rejected) can be paid in cash instead:
+// payMethod becomes 'cash' and the housekeeper collects it after the cleaning (Mark done with the cash photo, as before).
+// A rejected payment stays in Offline Payments; offlinePaymentId is cleared so it no longer belongs to this request.
+export async function cleaningCash(b) {
+  const c = await ctx(b), r = c.cur;
+  if (!needsPay(r)) throw new HttpError(400, 'There is no payment to make right now.');
+  const t = await getDocTimed(c.k, `cleaningRequests/${r.id}`);
+  const amt = Number.isFinite(r.amount) ? ` (RM ${r.amount.toFixed(2)})` : '';
+  const writes = [{ path: `cleaningRequests/${r.id}`, mask: true, updateTime: t.updateTime, now: ['updatedAt'],
+    data: { payMethod: 'cash', offlinePaymentId: '', updatedBy: '', updatedByName: 'Tenant portal' } },
+    note('operations', null, `Cash instead: cleaning ${r.unitCode || ''}`.trim(), `${r.tenantName || 'The tenant'} will pay the cleaning on ${dayText(r.date)} (${r.slotLabel}) in cash${amt} to the housekeeper after the cleaning, instead of ${r.payMethod === 'bank' ? 'bank transfer' : 'QR'}.`, r.id)];
+  if (r.assignedUid) writes.push(note('', r.assignedUid, `Collect cash: ${r.unitCode || ''}`.trim(), `The tenant will pay the cleaning on ${dayText(r.date)} (${r.slotLabel}) in cash${amt}. Please collect it after the cleaning.`, r.id));
+  await commit(c.k, writes);
 }

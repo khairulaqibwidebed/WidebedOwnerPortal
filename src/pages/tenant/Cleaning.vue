@@ -24,7 +24,7 @@
           <div class="steps" v-if="['pending', 'assigned', 'done'].includes(r.status)">
             <div v-for="(s, i) in progress" :key="i" class="step" :class="s.state"><i v-html="s.state === 'done' ? icon('check', 15, 3) : String(i + 1)"></i>{{ s.label }}</div>
           </div>
-          <p class="soft small" v-if="r.status === 'pending'">Widebed will confirm your cleaning soon.{{ r.payMethod === 'qr' && !r.paid ? ' You pay by QR once it is accepted.' : '' }}</p>
+          <p class="soft small" v-if="r.status === 'pending'">Widebed will confirm your cleaning soon.{{ (r.payMethod === 'qr' || r.payMethod === 'bank') && !r.paid ? ` You pay by ${r.payMethod === 'qr' ? 'QR' : 'bank transfer'} once it is accepted.` : '' }}</p>
           <p class="soft small" v-if="r.status === 'assigned' && r.payMethod === 'cash'">Please pay {{ rm(r.amount) }} in cash to the housekeeper after the cleaning.</p>
           <p class="err" v-if="r.rejectReason">Reason: {{ r.rejectReason }}</p>
           <p class="soft small" v-if="r.status === 'rejected' && r.paid">You have already paid, so please pick another day below.</p>
@@ -37,23 +37,86 @@
           </div>
         </section>
 
-        <!-- QR: only after Widebed accepts -->
-        <section class="card pad" v-if="r && r.needsPay && mode !== 'change'" style="display: grid; gap: 16px; justify-items: center; text-align: center">
-          <div><p class="soft">Please pay</p><div class="amount num">{{ rm(r.amount) }}</div><p class="soft small" v-if="info.pay">to {{ info.pay.accountName || 'Widebed' }}</p></div>
-          <template v-if="info.pay && info.pay.qr">
-            <div class="qr-box"><img :src="info.pay.qr" alt="Widebed payment QR code" /></div>
-            <a class="btn line sm" :href="info.pay.qr" :download="'Widebed-QR' + qrExt"><span v-html="icon('download', 18)"></span>Save QR to my phone</a>
-            <ol class="qr-steps"><li>Scan it with your bank app, or pick the saved QR from your gallery.</li><li>Pay exactly {{ rm(r.amount) }}.</li><li>Add the screenshot of your payment below, then tap Confirm payment.</li></ol>
-            <label class="upload" :class="{ disabled: up.busy }" for="clSlip" style="width: 100%"><span v-html="icon('upload', 24)"></span><b>{{ up.file ? 'Choose a different screenshot' : 'Add payment screenshot' }}</b><span class="soft small">Picture or PDF, up to 10 MB</span></label>
-            <input id="clSlip" type="file" accept="image/*,application/pdf" hidden :disabled="up.busy" @change="pickSlip" />
-            <div class="slip-preview" v-if="up.file"><img v-if="up.preview" :src="up.preview" alt="Your payment screenshot" /><span>{{ up.file.name }}</span></div>
-            <button type="button" class="btn block" :class="{ 'is-busy': up.busy }" :disabled="!up.file || up.busy" @click="confirmPay">{{ up.busy ? `Sending… ${up.pct}%` : 'Confirm payment' }}</button>
-            <p class="soft small" v-if="!up.file">Add the screenshot of your payment first.</p>
+        <!-- Paying: only after Widebed accepts. 7 Dec 2026 (Khairul): same payment side as Utility bills (QR or bank transfer, bank
+             tiles and a large account no. on phones). The tenant may switch between QR and bank transfer here. -->
+        <template v-if="r && r.needsPay && mode !== 'change'">
+          <!-- 7 Dec 2026: Accounting rejected the last receipt; pay again and send the right one -->
+          <p class="err" v-if="r.payStatus === 'Rejected'">Your last receipt was not accepted{{ r.payRejectReason ? ': ' + r.payRejectReason : '.' }}<br>Please pay again or send the correct receipt.</p>
+          <!-- 7 Dec 2026 (Khairul): Cash too (pay the housekeeper after the cleaning); always there, so the tenant is never stuck -->
+          <!-- 7 Dec 2026 (Khairul): the way picked, as one row that opens a popup to change it (components/PayMethodSheet.vue). Phones and
+               desktop alike (the cards on the page made it jump when the box under them changed size). -->
+          <div class="m-way" ref="mWay" v-if="method">
+            <span class="label" style="margin: 0">How are you paying?</span>
+            <button type="button" class="m-way-btn" aria-haspopup="dialog" :disabled="up.busy || busy" @click="sheet = true">
+              <span class="bubble sm" v-html="icon(wayIcon(method), 20)"></span>
+              <span class="m-way-txt"><small>Paying by</small><b>{{ wayName(method) }}</b></span>
+              <span class="m-way-ch">Change<span v-html="icon('chev', 18)"></span></span></button>
+          </div>
+          <Teleport to="body"><Transition name="sheet"><PayMethodSheet v-if="sheet" :options="payOptions" :value="method" @pick="pickWay" @close="sheet = false" /></Transition></Teleport>
+
+<div class="m-banks" v-if="method === 'bank' && accounts.length > 1">
+            <span class="label" style="margin: 0">Pick the bank you'll pay into</span>
+            <div class="bank-tiles" role="radiogroup" aria-label="Bank account to pay into">
+              <button v-for="(a, i) in accounts" :key="i" type="button" role="radio" class="bank-tile" :class="{ on: acct === i }" :aria-checked="String(acct === i)" :disabled="up.busy" @click="acct = i">
+                <span class="blogo big" :class="{ none: !a.logo }" aria-hidden="true"><img v-if="a.logo" :src="a.logo" alt=""><template v-else>{{ initials(a.bankName) }}</template></span>
+                <b>{{ a.bankName || 'Bank account' }}</b>
+              </button>
+            </div>
+          </div>
+
+          <!-- 7 Dec 2026: switching the way swaps the box at once (no gap, so the page does not jump); the new box only fades in -->
+          <section class="card pad paybox" v-if="method === 'cash'" key="cash" ref="payBox">
+            <div><p class="soft">Pay in cash</p><div class="amount num">{{ rm(r.amount) }}</div><p class="soft small">to the housekeeper after the cleaning</p></div>
+            <p class="soft small" style="margin: 0">No receipt to send. The housekeeper takes a photo of the cash when they finish.</p>
+            <button type="button" class="btn block" :class="{ 'is-busy': busy }" :disabled="busy" @click="payCash">{{ busy ? 'Saving…' : 'Pay in cash instead' }}</button>
             <div class="err pop" v-if="up.error" style="width: 100%">{{ up.error }}</div>
-            <p class="soft small">Paid by QR: you can still move it to another day, but not cancel it.</p>
-          </template>
-          <p class="soft" v-else>The QR is not available right now. Please contact Widebed.</p>
-        </section>
+          </section>
+          <section class="card pad paybox" v-else-if="method" :key="method" ref="payBox">
+            <div><p class="soft">Please pay</p><div class="amount num">{{ rm(r.amount) }}</div><p class="soft small" v-if="payee">to {{ payee }}</p></div>
+            <template v-if="method === 'qr'">
+              <div class="qr-box"><img :src="info.pay.qr" alt="Widebed payment QR code" /></div>
+              <a class="btn line sm" :href="info.pay.qr" :download="'Widebed-QR' + qrExt"><span v-html="icon('download', 18)"></span>Save QR to my phone</a>
+            </template>
+            <div class="bank" v-else>
+              <div class="accts d-only" v-if="accounts.length > 1" role="radiogroup" aria-label="Bank account to pay into">
+                <p class="soft small">Pay into any of these accounts. Tap the one you use.</p>
+                <button v-for="(a, i) in accounts" :key="i" type="button" role="radio" class="choice acct-pick" :class="{ on: acct === i }" :aria-checked="String(acct === i)" :disabled="up.busy" @click="acct = i">
+                  <span class="blogo" :class="{ none: !a.logo }" aria-hidden="true"><img v-if="a.logo" :src="a.logo" alt=""><template v-else>{{ initials(a.bankName) }}</template></span>
+                  <span style="flex: 1; min-width: 0"><b>{{ a.bankName || 'Bank account' }}</b><span class="soft small num">{{ a.accountNo }}</span></span>
+                  <span class="tick" v-html="acct === i ? icon('check', 16, 3) : ''"></span></button>
+              </div>
+              <!-- Phones: the account no. large, with the bank and account name; it slides when another bank is picked -->
+              <div class="acct-big">
+                <Transition :name="abDir" mode="out-in">
+                  <div class="ab-in" :key="acct">
+                    <span class="ab-k">{{ bankAcct.bankName ? bankAcct.bankName + ' account no.' : 'Account no.' }}</span>
+                    <div class="ab-row"><b class="num">{{ spaced(bankAcct.accountNo) }}</b>
+                      <button type="button" class="ab-copy" :class="{ done: copied === 'acct' }" @click="copy(bankAcct.accountNo, 'acct')">{{ copied === 'acct' ? 'Copied' : 'Copy' }}</button></div>
+                    <span class="ab-name" v-if="bankAcct.accountName">{{ bankAcct.accountName }}</span>
+                  </div>
+                </Transition>
+              </div>
+              <div class="kv d-only" v-if="bankAcct.bankName"><span>Bank</span><span class="acct"><img v-if="bankAcct.logo" class="blogo-sm" :src="bankAcct.logo" alt="">{{ bankAcct.bankName }}</span></div>
+              <div class="kv d-only" v-if="bankAcct.accountName"><span>Account name</span><span>{{ bankAcct.accountName }}</span></div>
+              <div class="kv d-only"><span>Account no.</span><span class="acct"><b class="num">{{ bankAcct.accountNo }}</b><button type="button" class="cp" :class="{ done: copied === 'acct' }" :aria-label="copied === 'acct' ? 'Copied' : 'Copy account no.'" :title="copied === 'acct' ? 'Copied' : 'Copy'" @click="copy(bankAcct.accountNo, 'acct')" v-html="icon(copied === 'acct' ? 'check' : 'copy', 18, copied === 'acct' ? 2.6 : 1.9)"></button></span></div>
+              <div class="kv"><span>Amount</span><span class="acct"><b class="num">{{ amountText }}</b><button type="button" class="cp" :class="{ done: copied === 'amt' }" :aria-label="copied === 'amt' ? 'Copied' : 'Copy amount'" :title="copied === 'amt' ? 'Copied' : 'Copy'" @click="copy(amountText, 'amt')" v-html="icon(copied === 'amt' ? 'check' : 'copy', 18, copied === 'amt' ? 2.6 : 1.9)"></button></span></div>
+              <div class="kv" v-if="ref"><span>Reference</span><span class="acct"><b>{{ ref }}</b><button type="button" class="cp" :class="{ done: copied === 'ref' }" :aria-label="copied === 'ref' ? 'Copied' : 'Copy reference'" :title="copied === 'ref' ? 'Copied' : 'Copy'" @click="copy(ref, 'ref')" v-html="icon(copied === 'ref' ? 'check' : 'copy', 18, copied === 'ref' ? 2.6 : 1.9)"></button></span></div>
+            </div>
+            <ol class="qr-steps">
+              <li v-if="method === 'qr'">Scan it with your bank app, or pick the saved QR from your gallery.</li>
+              <li v-else>Transfer from your bank app{{ ref ? `, with ${ref} as the reference` : '' }}.</li>
+              <li>Pay exactly {{ rm(r.amount) }}.</li>
+              <li>Add the receipt or screenshot below, then tap Confirm payment.</li>
+            </ol>
+            <label class="upload" :class="{ disabled: up.busy }" for="clSlip" style="width: 100%"><span v-html="icon('upload', 24)"></span><b>{{ up.file ? 'Choose a different receipt' : 'Add receipt' }}</b><span class="soft small">Picture or PDF, up to 10 MB</span></label>
+            <input id="clSlip" type="file" accept="image/*,application/pdf" hidden :disabled="up.busy" @change="pickSlip" />
+            <div class="slip-preview" v-if="up.file"><img v-if="up.preview" :src="up.preview" alt="Your receipt" /><span>{{ up.file.name }}</span></div>
+            <button type="button" class="btn block" :class="{ 'is-busy': up.busy }" :disabled="!up.file || up.busy" @click="confirmPay">{{ up.busy ? `Sending… ${up.pct}%` : 'Confirm payment' }}</button>
+            <p class="soft small" v-if="!up.file">Add the receipt of your payment first.</p>
+            <div class="err pop" v-if="up.error" style="width: 100%">{{ up.error }}</div>
+            <p class="soft small">Once paid, you can still move it to another day, but not cancel it.</p>
+          </section>
+        </template>
 
         <div class="card pad" v-if="!info.enabled"><p class="soft">{{ info.reason }}</p></div>
 
@@ -65,7 +128,7 @@
             <button type="button" class="back" style="background: none; border: 0; padding: 0; cursor: pointer; font: inherit" v-if="step > 0 || mode === 'change'" @click="prev"><span v-html="icon('chevl', 20)"></span>Back</button><span v-else></span>
             <div style="display: flex; align-items: center; gap: 10px"><div class="dots" aria-hidden="true"><i v-for="(x, i) in steps" :key="x" :class="{ on: i === step, done: i < step }"></i></div><span class="soft small">Step {{ step + 1 }} of {{ steps.length }}</span></div>
           </div>
-          <p class="soft small" v-if="mode === 'change'">Choosing a new day and time. Widebed will confirm it again.{{ r && r.paid ? ' Your QR payment stays with this cleaning.' : '' }}</p>
+          <p class="soft small" v-if="mode === 'change'">Choosing a new day and time. Widebed will confirm it again.{{ r && r.paid ? ' Your payment stays with this cleaning.' : '' }}</p>
           <template v-if="pickable.length">
             <h1 class="hi" v-if="cur === 'day'">Which day should we clean?</h1>
             <div v-else-if="cur === 'time'"><h1 class="hi">What time suits you?</h1><p class="soft">{{ dayText(f.date) }} · <button type="button" class="link-btn" @click="step = 0">change day</button></p></div>
@@ -127,10 +190,11 @@
                 </template>
               </section>
               <template v-if="mode === 'new'">
-                <div class="stack" style="gap: 10px"><span class="label" style="margin: 0">How will you pay?</span>
+                <div class="stack pay-ways" style="gap: 10px"><span class="label" style="margin: 0">How will you pay?</span>
                   <button type="button" class="choice" :class="{ on: f.payMethod === 'cash' }" :aria-pressed="String(f.payMethod === 'cash')" @click="f.payMethod = 'cash'" style="padding: 14px"><span class="bubble sm" v-html="icon('cash', 20)"></span><span><b>Cash</b><span class="soft small">Pay the housekeeper after the cleaning</span></span><span class="tick" v-html="f.payMethod === 'cash' ? icon('check', 16, 3) : ''"></span></button>
                   <button type="button" class="choice" :class="{ on: f.payMethod === 'qr' }" :disabled="!(info.pay && info.pay.qrOk)" :aria-pressed="String(f.payMethod === 'qr')" @click="f.payMethod = 'qr'" style="padding: 14px"><span class="bubble sm" v-html="icon('qr', 20)"></span><span><b>QR{{ info.pay && info.pay.qrOk ? '' : ' (not available)' }}</b><span class="soft small">Pay by QR after Widebed accepts it</span></span><span class="tick" v-html="f.payMethod === 'qr' ? icon('check', 16, 3) : ''"></span></button>
-                  <p class="soft small">A cleaning paid by QR can be moved to another day, but not cancelled.</p>
+                  <button type="button" class="choice" :class="{ on: f.payMethod === 'bank' }" :disabled="!(info.pay && info.pay.bankOk)" :aria-pressed="String(f.payMethod === 'bank')" @click="f.payMethod = 'bank'" style="padding: 14px"><span class="bubble sm" v-html="icon('pay', 20)"></span><span><b>Bank transfer{{ info.pay && info.pay.bankOk ? '' : ' (not available)' }}</b><span class="soft small">Transfer to Widebed's bank account after Widebed accepts it</span></span><span class="tick" v-html="f.payMethod === 'bank' ? icon('check', 16, 3) : ''"></span></button>
+                  <p class="soft small">A cleaning paid by QR or bank transfer can be moved to another day, but not cancelled.</p>
                 </div>
                 <div class="field"><label for="clPhone">Phone number (you can skip this)</label><input id="clPhone" v-model.trim="f.phone" type="tel" inputmode="tel" maxlength="30" placeholder="So our housekeeper can contact you" /></div>
                 <div class="field"><label for="clNotes">Anything we should know? (you can skip this)</label><textarea id="clNotes" v-model="f.notes" maxlength="500" rows="3" placeholder="e.g. Please focus on the kitchen"></textarea></div>
@@ -154,8 +218,9 @@
 
 <script>
 import Loader from '@/components/Loader.vue';
+import PayMethodSheet from '@/components/PayMethodSheet.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
-import { tcall } from '@/lib/tenant.js';
+import { tcall, tenant } from '@/lib/tenant.js';
 import { live } from '@/lib/live.js';
 import { keepDraft, takeDraft } from '@/lib/drafts.js';
 import { rm, dateTime } from '@/lib/format.js';
@@ -170,8 +235,8 @@ const addD = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOS
 const blank = () => ({ date: '', slotId: '', typeId: '', payMethod: 'cash', phone: '', notes: '' });
 
 export default {
-  components: { Loader, ConfirmDialog },
-  data() { return { DOW, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, step: 0, busy: false, formErr: '', msg: '', ask: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
+  components: { Loader, ConfirmDialog, PayMethodSheet },
+  data() { return { DOW, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, step: 0, busy: false, formErr: '', msg: '', ask: false, method: '', acct: 0, abDir: 'ab-next', copied: '', sheet: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
   computed: {
     // Price for the chosen type: the unit's base price + the type's price (never below RM0)
     chosenType() { return (this.info?.types || []).find(x => x.id === this.f.typeId) || null; },
@@ -198,16 +263,32 @@ export default {
     cur() { return this.steps[Math.min(this.step, this.steps.length - 1)]; },
     canNext() { return this.cur === 'day' ? !!this.f.date : this.cur === 'time' ? !!this.f.slotId : this.cur === 'type' ? !!this.f.typeId : true; },
     slotOf() { return (this.info?.slots || []).find(s => s.id === this.f.slotId) || null; },
-    // Where the request is: asked -> confirmed -> (paid by QR) -> cleaning day
+    // Where the request is: asked -> confirmed -> (paid by QR or bank transfer) -> cleaning day
     progress() {
       const r = this.r; if (!r) return [];
-      const qr = r.payMethod === 'qr', st = r.status, acc = st === 'assigned' || st === 'done';
+      const qr = r.payMethod === 'qr' || r.payMethod === 'bank', st = r.status, acc = st === 'assigned' || st === 'done';
+      const way = r.payMethod === 'bank' ? 'bank transfer' : 'QR';
       const out = [{ label: 'You asked for a cleaning', state: 'done' }, { label: acc ? 'Widebed accepted it' : 'Widebed confirms it', state: acc ? 'done' : 'now' }];
-      if (qr) out.push({ label: r.paid ? 'Paid by QR' : 'Pay by QR', state: r.paid ? 'done' : acc ? 'now' : '' });
+      if (qr) out.push({ label: r.paid ? `Paid by ${way}` : r.needsPay ? 'Pay' : `Pay by ${way}`, state: r.paid ? 'done' : acc ? 'now' : '' });
       out.push({ label: st === 'done' ? 'Cleaned' : `We clean on ${this.dayText(r.date).split(',')[0]}`, state: st === 'done' ? 'done' : acc && (!qr || r.paid) ? 'now' : '' });
       return out;
     },
-    qrExt() { return /^data:image\/jpe?g/.test(this.info?.pay?.qr || '') ? '.jpg' : '.png'; }
+    // 7 Dec 2026: the ways in the phone popup
+    payOptions() { return [{ id: 'cash', label: 'Cash', sub: "Pay the housekeeper after the cleaning", icon: 'cash' }, { id: 'qr', label: 'QR', sub: "Scan with your bank or e-wallet app", icon: 'qr', disabled: !this.canQr }, { id: 'bank', label: 'Bank transfer', sub: "Transfer to Widebed's bank account", icon: 'pay', disabled: !this.canBank }]; },
+    qrExt() { return /^data:image\/jpe?g/.test(this.info?.pay?.qr || '') ? '.jpg' : '.png'; },
+    // 7 Dec 2026: paying after it is accepted, by QR or bank transfer (the branch's accounts, same as Utility bills)
+    canQr() { return !!this.info?.pay?.qr; },
+    canBank() { return !!this.info?.pay?.accounts?.length; },
+    accounts() { return this.info?.pay?.accounts || []; },
+    bankAcct() { return this.accounts[this.acct] || this.accounts[0] || {}; },
+    payee() { return this.method === 'bank' ? this.bankAcct.accountName || this.info?.pay?.accountName || '' : this.info?.pay?.accountName || ''; },
+    amountText() { return (Number(this.r?.amount) || 0).toFixed(2); },
+    ref() { return tenant.s?.bookingNo || ''; }
+  },
+  // The account box slides the way the picked tile is (a later bank from the right, an earlier one from the left)
+  watch: {
+    acct(n, o) { this.abDir = n >= o ? 'ab-next' : 'ab-prev'; }
+
   },
   mounted() {
     // The choices and the step are kept over a reload (lib/drafts.js). The payment screenshot is not.
@@ -216,7 +297,7 @@ export default {
     // Near-live: after every live check (about every 10 s) the cleaning is asked for again quietly (lib/live.js)
     this.$watch(() => live.at, () => this.quiet());
   },
-  unmounted() { this.dropDraft?.(); if (this.up.preview) URL.revokeObjectURL(this.up.preview); },
+  unmounted() { this.dropDraft?.(); if (this.up.preview) URL.revokeObjectURL(this.up.preview); clearTimeout(this.copyT); },
   methods: {
     dayText(d) { return d ? `${DOWL[new Date(d + 'T00:00:00Z').getUTCDay()]}, ${+d.slice(8, 10)} ${MONTH[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : ''; },
     when: dateTime,
@@ -227,8 +308,10 @@ export default {
     payText(r) {
       const a = r.amount != null ? rm(r.amount) + ' · ' : '';
       if (r.payMethod === 'cash') return a + 'Cash after the cleaning';
-      if (!r.paid) return a + 'QR, after it is accepted';
-      return a + (r.payStatus === 'Checked' ? 'Paid by QR' : 'Paid by QR, being checked');
+      const way = r.payMethod === 'bank' ? 'bank transfer' : 'QR';
+      if (r.payStatus === 'Rejected') return a + 'Receipt not accepted, please pay again';   // 7 Dec 2026: the reason shows above the payment
+      if (!r.paid) return a + (r.payMethod === 'bank' ? 'Bank transfer' : 'QR') + ', after it is accepted';
+      return a + (r.payStatus === 'Checked' ? 'Paid by ' + way : 'Paid by ' + way + ', being checked');
     },
     // 2 Dec 2026: when changing, the cleaning's own day and time can't be picked again (rejected ones may pick it)
     isCurrent(d, s) { const r = this.r; return this.mode === 'change' && !!r && ['pending', 'assigned'].includes(r.status) && r.date === d && r.slotId === s; },
@@ -239,6 +322,11 @@ export default {
       this.mode = info.enabled && info.canNew ? 'new' : '';
       this.f = blank(); this.page = 0; this.step = 0;
       if (info.types?.length === 1) this.f.typeId = info.types[0].id;
+      // Paying: start on the way they chose when asking (or the other one if that is not set up); keep a valid bank pick
+      const want = info.request?.payMethod;
+      if (!info.request?.needsPay) this.method = '';
+      else if (!this.method || (this.method !== 'cash' && !(this.method === 'qr' ? this.canQr : this.canBank))) this.method = want === 'bank' && this.canBank ? 'bank' : want === 'qr' && this.canQr ? 'qr' : this.canQr ? 'qr' : this.canBank ? 'bank' : 'cash';
+      if (this.acct >= this.accounts.length) this.acct = 0;
     },
     async load() {
       this.loading = true; this.error = '';
@@ -255,7 +343,7 @@ export default {
       if (!this.pickable.includes(f.date)) { f.date = ''; f.slotId = ''; }
       else if (!(this.freeOf(f.date, f.slotId) > 0)) f.slotId = '';
       if (!(this.info.types || []).some(t => t.id === f.typeId)) f.typeId = this.info.types?.length === 1 ? this.info.types[0].id : '';
-      if (f.payMethod === 'qr' && !this.info.pay?.qrOk) f.payMethod = 'cash';
+      if ((f.payMethod === 'qr' && !this.info.pay?.qrOk) || (f.payMethod === 'bank' && !this.info.pay?.bankOk)) f.payMethod = 'cash';
       this.f = f;
       const missing = this.steps.findIndex(s => (s === 'day' && !f.date) || (s === 'time' && !f.slotId) || (s === 'type' && !f.typeId));
       this.step = Math.max(0, Math.min(Number(d.step) || 0, this.steps.length - 1, missing < 0 ? Infinity : missing));
@@ -281,6 +369,23 @@ export default {
     next() { this.formErr = ''; if (this.canNext) { this.step = Math.min(this.step + 1, this.steps.length - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
     prev() { this.formErr = ''; if (this.step > 0) this.step--; else if (this.mode === 'change') this.mode = ''; },
     icon,
+    // 7 Dec 2026: the phone payment-method popup
+    wayName(m) { return { cash: 'Cash', qr: 'QR', bank: 'Bank transfer' }[m] || ''; },
+    wayIcon(m) { return { cash: 'cash', qr: 'qr', bank: 'pay' }[m] || 'pay'; },
+    // Picked in the popup: the box under it changes while the popup still covers the page, then the page shows the method row
+    // near the top with the new box under it (only moves if the row is not already there)
+    pickWay(id) {
+      this.sheet = false;
+      if (id === this.method) return;
+      this.method = id;
+      this.$nextTick(() => {
+        const el = this.$refs.mWay; if (!el) return;
+        const top = el.getBoundingClientRect().top;
+        if (top >= 60 && top <= window.innerHeight * 0.4) return;
+        const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: Math.max(0, window.scrollY + top - 80), behavior: reduce ? 'auto' : 'smooth' });
+      });
+    },
     async run(action, body, done) {
       this.busy = true; this.formErr = ''; this.msg = '';
       try { this.apply(await tcall(action, body)); this.msg = done; window.scrollTo({ top: 0, behavior: 'smooth' }); return true; }
@@ -310,9 +415,34 @@ export default {
       if (u.preview) URL.revokeObjectURL(u.preview);
       u.file = file; u.preview = /^image\//.test(file.type) ? URL.createObjectURL(file) : '';
     },
-    // QR screenshot straight to Drive (the server opens the upload), then the payment is recorded
+    // 514422433606 -> 5144 2243 3606 (only plain digits; Copy still copies the number as it is)
+    spaced(n) { const s = String(n || ''); return /^\d+$/.test(s) ? s.replace(/(\d{4})(?=\d)/g, '$1 ') : s; },
+    // The bank's first letters, shown when it has no logo: Maybank Berhad -> MB
+    initials(s) { return String(s || '').replace(/\b(berhad|bhd|bank)\b/gi, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || 'B'; },
+    async copy(text, which) {
+      try { await navigator.clipboard.writeText(text); this.copied = which; clearTimeout(this.copyT); this.copyT = setTimeout(() => { this.copied = ''; }, 1800); }
+      catch { /* no clipboard: they can still read it */ }
+    },
+    // 7 Dec 2026: an accepted cleaning not paid yet switches to cash (api/_cleaning.js cleaningCash)
+    async payCash() {
+      if (this.busy || this.up.busy) return;
+      this.busy = true; this.up.error = ''; this.msg = '';
+      try {
+        this.apply(await tcall('cleaningCash', {}));
+        if (this.up.preview) URL.revokeObjectURL(this.up.preview);
+        this.up.file = null; this.up.preview = '';
+        this.msg = 'Done. Please pay the housekeeper in cash after the cleaning.';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (e) {
+        if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } });
+        this.up.error = e.message; if (e.status === 409) this.load();
+      } finally { this.busy = false; }
+    },
+    // Receipt (QR or bank transfer) straight to Drive (the server opens the upload), then the payment is recorded
     async confirmPay() {
       const u = this.up, file = u.file; if (!file || u.busy) return;
+      const method = this.method, account = this.acct;
+      if (!method) return (u.error = 'Choose how you paid: QR or bank transfer.');
       u.error = ''; u.busy = true; u.pct = 0;
       try {
         const s = await tcall('cleaningSlip', { name: file.name, mimeType: file.type, size: file.size });
@@ -324,7 +454,7 @@ export default {
           x.onerror = () => reject(new Error('The upload failed. Check your connection and try again.'));
           x.send(file);
         });
-        this.apply(await tcall('cleaningPaid', { payId: s.payId, month: s.month, sig: s.sig }));
+        this.apply(await tcall('cleaningPaid', { method, account, payId: s.payId, month: s.month, sig: s.sig }));
         if (u.preview) URL.revokeObjectURL(u.preview);
         u.file = null; u.preview = '';
         this.msg = 'Payment received. Our team will check it.';
@@ -341,4 +471,83 @@ export default {
 .qr-steps { text-align: left; margin: 0; padding-left: 22px; font-size: 14.5px; display: grid; gap: 4px; width: 100%; }
 .upload.disabled { opacity: .5; pointer-events: none; }
 .choice > span:nth-child(2) { display: grid; gap: 2px; }
+/* 7 Dec 2026: the payment side, same as Utility bills (Bills.vue). KEEP IN STEP with Bills.vue. */
+.paybox { display: grid; gap: 16px; justify-items: center; text-align: center; }
+.bank { width: 100%; text-align: left; }
+.accts { display: grid; gap: 8px; margin-bottom: 12px; }
+.accts > p { margin: 0; }
+.acct-pick { padding: 10px 14px; }
+.acct-pick b, .acct-pick .small { display: block; }
+.acct { display: inline-flex; align-items: center; gap: 8px; }
+.blogo { flex: none; width: 44px; height: 44px; padding: 0; box-sizing: border-box; border-radius: 9px; border: 1px solid var(--line, #e5e7eb); background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; margin-right: 10px; }
+.blogo img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+.blogo.none { background: #f3f4f6; color: #4b5563; font-size: 12px; font-weight: 700; }
+.blogo-sm { width: 22px; height: 22px; object-fit: contain; border-radius: 5px; }
+.cp { display: inline-grid; place-items: center; width: 32px; height: 32px; margin: -6px -6px -6px 0; border: 0; border-radius: 10px; background: none; color: var(--accent-ink); cursor: pointer; transition: background .15s, color .15s; }
+.cp:hover { background: var(--tint-2); }
+.cp.done { color: var(--ok); }
+@keyframes bank-pop { 0% { transform: scale(1); } 45% { transform: scale(1.12); } 100% { transform: scale(1); } }
+/* 7 Dec 2026: the payment choices (when asking: Cash / QR / Bank transfer; when paying: QR / Bank transfer; the desktop account
+   list). Pressing sinks it a little, the ring and tint ease in, the tick pops in with its check, the icon gives a small bounce.
+   KEEP IN STEP with Bills.vue. */
+.ways .choice, .pay-ways .choice, .acct-pick { transition: box-shadow .25s ease, background .25s ease, transform .15s ease; -webkit-tap-highlight-color: transparent; }
+.ways .choice:active:not(:disabled), .pay-ways .choice:active:not(:disabled), .acct-pick:active:not(:disabled) { transform: scale(.985); }
+.ways .choice .tick, .pay-ways .choice .tick, .acct-pick .tick { transition: background .2s ease, box-shadow .2s ease; }
+.ways .choice.on .tick, .pay-ways .choice.on .tick, .acct-pick.on .tick { animation: way-tick .38s cubic-bezier(.3, 1.6, .5, 1); }
+.ways .choice.on .tick :deep(svg), .pay-ways .choice.on .tick :deep(svg), .acct-pick.on .tick :deep(svg) { animation: way-check .3s .08s ease-out both; }
+.ways .choice.on .bubble, .pay-ways .choice.on .bubble { animation: bank-pop .35s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes way-tick { 0% { transform: scale(.5); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@keyframes way-check { from { opacity: 0; transform: scale(.4) rotate(-20deg); } to { opacity: 1; transform: none; } }
+.paybox { animation: pay-in .2s ease; }
+@keyframes pay-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .ways .choice, .pay-ways .choice, .acct-pick, .ways .choice .tick, .pay-ways .choice .tick, .acct-pick .tick { transition: none; }
+  .ways .choice:active:not(:disabled), .pay-ways .choice:active:not(:disabled), .acct-pick:active:not(:disabled) { transform: none; }
+  .ways .choice.on .tick, .pay-ways .choice.on .tick, .acct-pick.on .tick, .ways .choice.on .tick :deep(svg), .pay-ways .choice.on .tick :deep(svg), .acct-pick.on .tick :deep(svg), .ways .choice.on .bubble, .pay-ways .choice.on .bubble { animation: none; }
+  .paybox { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) { .bank-tile, .acct-big { transition: none; } .bank-tile:active:not(:disabled) { transform: none; } .bank-tile.on .blogo { animation: none; } .ab-next-enter-active, .ab-next-leave-active, .ab-prev-enter-active, .ab-prev-leave-active { transition: none; } }
+.m-banks, .acct-big { display: none; }
+@media (max-width: 640px) {
+  .d-only { display: none !important; }
+  /* 7 Dec 2026 (Khairul): phones show the ways as one-line cards (icon, name), with a radio dot on the right for the picked one */
+  .ways { display: grid; gap: 8px !important; }
+  .ways .choice { gap: 12px; padding: 12px 14px !important; min-height: 52px; border-radius: 14px; }
+  .ways .choice .soft { display: none; }
+  .ways .choice .bubble { width: 32px; height: 32px; }
+  .ways .choice b { font-size: 15.5px; }
+  .ways .choice .tick { width: 22px; height: 22px; }
+  .ways .choice .tick :deep(svg) { display: none; }
+  .ways .choice.on .tick::after { content: ''; width: 9px; height: 9px; border-radius: 50%; background: #fff; animation: way-tick .3s cubic-bezier(.3, 1.6, .5, 1); }
+  .m-banks { display: grid; gap: 10px; }
+  .bank-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .bank-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 8px; border: 0; border-radius: 18px; background: #fff; box-shadow: 0 0 0 1.5px #eee3dd; color: var(--ink); font: inherit; font-size: 14px; text-align: center; cursor: pointer; }
+  .bank-tile.on { background: #fff1ec; box-shadow: 0 0 0 2px var(--accent, #e8603c); }
+  .bank-tile .blogo { margin-right: 0; }
+  .bank-tile:last-child:nth-child(odd) { grid-column: 1 / -1; flex-direction: row; justify-content: center; gap: 14px; }
+  .blogo.big { width: 52px; height: 52px; border-radius: 13px; }
+  .acct-big { display: grid; gap: 4px; width: 100%; box-sizing: border-box; padding: 14px; border-radius: 14px; background: #faf6f3; text-align: left; margin-bottom: 6px; overflow: hidden; transition: background .25s; }
+  .ab-k { font-size: 12px; color: var(--soft, #5f6670); text-transform: uppercase; letter-spacing: .06em; }
+  .ab-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .ab-row b { font-size: 22px; font-weight: 800; letter-spacing: .03em; overflow-wrap: anywhere; }
+  .ab-copy { flex: none; height: 42px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--accent, #e8603c); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  .ab-copy.done { background: #2f8f5b; }
+  .ab-name { font-size: 14px; color: #3d434b; }
+  .ab-in { display: grid; gap: 4px; }
+  .bank-tile { transition: box-shadow .2s, background .2s, transform .15s; -webkit-tap-highlight-color: transparent; }
+  .bank-tile:active:not(:disabled) { transform: scale(.96); }
+  .bank-tile.on .blogo { animation: bank-pop .35s cubic-bezier(.3, 1.5, .5, 1); }
+  .ab-next-enter-active, .ab-next-leave-active, .ab-prev-enter-active, .ab-prev-leave-active { transition: opacity .16s ease, transform .16s ease; }
+  .ab-next-enter-from, .ab-prev-leave-to { opacity: 0; transform: translateX(18px); }
+  .ab-next-leave-to, .ab-prev-enter-from { opacity: 0; transform: translateX(-18px); }
+}
+/* 7 Dec 2026: the way picked, as one row that opens the payment-method popup (every screen size) */
+  .m-way { display: grid; gap: 10px; }
+  .m-way-btn { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; min-height: 56px; border: 0; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1.5px #eee3dd; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform .15s; -webkit-tap-highlight-color: transparent; }
+  .m-way-btn:active:not(:disabled) { transform: scale(.985); }
+  .m-way-btn:disabled { opacity: .5; cursor: default; }
+  .m-way-txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .m-way-txt small { font-size: 12.5px; color: var(--mute); }
+  .m-way-txt b { font-size: 15.5px; }
+  .m-way-ch { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; font-weight: 700; color: var(--accent-ink); }
 </style>
