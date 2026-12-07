@@ -29,7 +29,7 @@
           <div v-if="formErr" class="err pop" role="alert">{{ formErr }}</div>
           <div class="btn-row">
             <button type="button" class="btn line sm" :disabled="busy" @click="close">Cancel</button>
-            <button class="btn sm" :class="{ 'is-busy': busy }" :disabled="busy">{{ busy ? sending || 'Sending…' : 'Send' }}</button>
+            <button class="btn sm" :class="{ 'is-busy': busy, 'up-bar': busy }" :style="{ '--p': pct / 100 }" :disabled="busy">{{ busy ? `Sending… ${pct}%` : 'Send' }}</button>
           </div>
         </form>
         <div v-else-if="!info.canNew" class="card pad"><p class="soft">You have several issues open already. Please contact Widebed about anything urgent.</p></div>
@@ -74,6 +74,7 @@
 </template>
 
 <script>
+import { fakeProgress } from '@/lib/progress.js';
 import Loader from '@/components/Loader.vue';
 import { readSeen } from '@/lib/issue-seen.js';
 import { tcall } from '@/lib/tenant.js';
@@ -104,11 +105,10 @@ const within = (ms, what, p) => new Promise((resolve, reject) => {
   const t = setTimeout(() => reject(new Error(`${what} took too long. Please try again.`)), ms);
   p.then(resolve, reject).finally(() => clearTimeout(t));
 });
-const put = (url, file, onPct) => new Promise((resolve, reject) => {
+const put = (url, file) => new Promise((resolve, reject) => {
   const x = new XMLHttpRequest(), fail = why => () => reject(new Error(`A photo did not upload (${why}). Please try again.`));
   x.open('PUT', url);
   x.timeout = 90000;
-  x.upload.onprogress = e => { if (e.lengthComputable) onPct(Math.round(e.loaded / e.total * 100)); };
   x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : fail(`Drive answered ${x.status}`)());
   x.onerror = fail('connection refused or lost');
   x.ontimeout = fail('it took too long');
@@ -117,7 +117,7 @@ const put = (url, file, onPct) => new Promise((resolve, reject) => {
 
 export default {
   components: { Loader },
-  data() { return { loading: true, error: '', info: null, open: false, f: blank(), busy: false, formErr: '', msg: '', photos: [], folder: null, sending: '', seen: readSeen(), tab: 'open', AREA_ICON }; },
+  data() { return { loading: true, error: '', info: null, open: false, f: blank(), busy: false, formErr: '', msg: '', photos: [], folder: null, pct: 0, seen: readSeen(), tab: 'open', AREA_ICON }; },
   computed: {
     openList() { return (this.info?.issues || []).filter(t => !PAST.includes(t.status)); },
     pastList() { return (this.info?.issues || []).filter(t => PAST.includes(t.status)); },
@@ -187,19 +187,14 @@ export default {
     },
     // One at a time; the ones already sent are not sent again on a retry
     async upload() {
-      for (const [i, p] of this.photos.entries()) {
+      for (const p of this.photos) {
         if (p.sent) continue;
-        const n = `Photo ${i + 1} of ${this.photos.length}`;
-        this.sending = `${n}: preparing…`;
         const file = await within(20000, 'Preparing the photo', shrink(p.file));
-        this.sending = `${n}: opening Drive…`;
         const s = await within(45000, 'Opening Drive', tcall('issuePhoto', { name: file.name, mimeType: file.type, size: file.size, ...this.folder }));
-        this.sending = `${n}: uploading…`;
-        await put(s.uploadUrl, file, pct => (this.sending = `${n}: uploading ${pct}%`));
+        await put(s.uploadUrl, file);
         this.folder = { rid: s.rid, month: s.month, sig: s.sig };
         p.sent = true;
       }
-      this.sending = '';
     },
     async send() {
       const f = this.f;
@@ -208,13 +203,16 @@ export default {
       if (!f.area) return (this.formErr = 'Please choose where the problem is.');
       if (!f.body.trim()) return (this.formErr = 'Describe what happened.');
       this.busy = true;
+      const bar = fakeProgress(n => (this.pct = n));
       try {
         await this.upload();
-        this.info = await tcall('issueRaise', { ...f, ...(this.photos.length ? this.folder : null) });
+        const info = await tcall('issueRaise', { ...f, ...(this.photos.length ? this.folder : null) });
+        await bar.done();
+        this.info = info;
         this.open = false; this.f = blank(); this.clearPhotos(); this.msg = 'Sent. Widebed will review it.'; this.tab = 'open';
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } catch (e) { if (e.signedOut) return this.out(e); this.formErr = e.message; }
-      finally { this.busy = false; this.sending = ''; }
+      finally { bar.stop(); this.busy = false; }
     }
   }
 };

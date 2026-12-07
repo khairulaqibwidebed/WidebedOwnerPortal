@@ -111,7 +111,7 @@
             <label class="upload" :class="{ disabled: up.busy }" for="clSlip" style="width: 100%"><span v-html="icon('upload', 24)"></span><b>{{ up.file ? 'Choose a different receipt' : 'Add receipt' }}</b><span class="soft small">Picture or PDF, up to 10 MB</span></label>
             <input id="clSlip" type="file" accept="image/*,application/pdf" hidden :disabled="up.busy" @change="pickSlip" />
             <div class="slip-preview" v-if="up.file"><img v-if="up.preview" :src="up.preview" alt="Your receipt" /><span>{{ up.file.name }}</span></div>
-            <button type="button" class="btn block" :class="{ 'is-busy': up.busy }" :disabled="!up.file || up.busy" @click="confirmPay">{{ up.busy ? `Sending… ${up.pct}%` : 'Confirm payment' }}</button>
+            <button type="button" class="btn block" :class="{ 'is-busy': up.busy, 'up-bar': up.busy }" :style="{ '--p': up.pct / 100 }" :disabled="!up.file || up.busy" @click="confirmPay">{{ up.busy ? `Sending… ${up.pct}%` : 'Confirm payment' }}</button>
             <p class="soft small" v-if="!up.file">Add the receipt of your payment first.</p>
             <div class="err pop" v-if="up.error" style="width: 100%">{{ up.error }}</div>
             <p class="soft small">Once paid, you can still move it to another day, but not cancel it.</p>
@@ -217,6 +217,7 @@
 </template>
 
 <script>
+import { fakeProgress } from '@/lib/progress.js';
 import Loader from '@/components/Loader.vue';
 import PayMethodSheet from '@/components/PayMethodSheet.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
@@ -443,25 +444,27 @@ export default {
       const u = this.up, file = u.file; if (!file || u.busy) return;
       const method = this.method, account = this.acct;
       if (!method) return (u.error = 'Choose how you paid: QR or bank transfer.');
-      u.error = ''; u.busy = true; u.pct = 0;
+      u.error = ''; u.busy = true;
+      const bar = fakeProgress(n => (u.pct = n));
       try {
         const s = await tcall('cleaningSlip', { name: file.name, mimeType: file.type, size: file.size });
         await new Promise((resolve, reject) => {
           const x = new XMLHttpRequest();
           x.open('PUT', s.uploadUrl);
-          x.upload.onprogress = ev => { if (ev.lengthComputable) u.pct = Math.round(ev.loaded / ev.total * 100); };
           x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error('The upload failed. Please try again.')));
           x.onerror = () => reject(new Error('The upload failed. Check your connection and try again.'));
           x.send(file);
         });
-        this.apply(await tcall('cleaningPaid', { method, account, payId: s.payId, month: s.month, sig: s.sig }));
+        const info = await tcall('cleaningPaid', { method, account, payId: s.payId, month: s.month, sig: s.sig });
+        await bar.done();
+        this.apply(info);
         if (u.preview) URL.revokeObjectURL(u.preview);
         u.file = null; u.preview = '';
         this.msg = 'Payment received. Our team will check it.';
       } catch (err) {
         if (err.signedOut) return this.$router.replace({ path: '/t/login', query: { note: err.code || 'signin' } });
         u.error = err.message;
-      } finally { u.busy = false; }
+      } finally { bar.stop(); u.busy = false; }
     }
   }
 };
