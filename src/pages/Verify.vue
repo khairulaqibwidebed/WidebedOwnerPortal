@@ -20,7 +20,7 @@
 import { clearCalls } from '@/lib/api.js';
 import { sendEmailVerification, signOut } from 'firebase/auth';
 import { auth } from '@/firebase.js';
-import { session } from '@/lib/session.js';
+import { session, markSignedIn } from '@/lib/session.js';
 import { friendlyAuthError } from '@/lib/format.js';
 import { icon } from '@/lib/icons.js';
 import AuthPage from '@/components/AuthPage.vue';
@@ -35,7 +35,7 @@ export default {
       this.error = this.msg = ''; this.busy = true;
       try {
         await auth.currentUser.reload(); await auth.currentUser.getIdToken(true);
-        if (auth.currentUser.emailVerified) { session.verified = true; this.$router.replace('/home'); }
+        if (auth.currentUser.emailVerified) { session.verified = true; markSignedIn('owner'); this.$router.replace('/home'); }
         else this.error = 'Not confirmed yet. Open the link in the email first.';
       } catch (e) { this.error = friendlyAuthError(e); }
       finally { this.busy = false; }

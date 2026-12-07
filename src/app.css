@@ -69,7 +69,10 @@ a.item { transition: background .15s; } a.item:hover { background: #fffaf8; }
 .btn.sm, .btn.small { min-height: 42px; padding: 0 16px; font-size: 14.5px; border-radius: 12px; }
 .btn.block { display: flex; width: 100%; }
 .btn:disabled, label.btn.disabled { opacity: .45; cursor: default; }
-.btn.is-busy::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
+/* Busy (Dec 2026): the button fills from the left while the request runs; it never reaches the end, the answer finishes it */
+.btn.is-busy { position: relative; overflow: hidden; }
+.btn.is-busy::after { content: ''; position: absolute; inset: 0; background: currentColor; opacity: .16; transform-origin: 0 50%; transform: scaleX(0); animation: busyfill 6s cubic-bezier(.1, .6, .3, 1) forwards; pointer-events: none; }
+@keyframes busyfill { to { transform: scaleX(.92); } }
 .btn.is-busy:disabled { opacity: .85; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
@@ -94,6 +97,49 @@ a.item { transition: background .15s; } a.item:hover { background: #fffaf8; }
 .pill.sm, .chips button { padding: 7px 14px; font-size: 13.5px; }
 .chips button.on { background: var(--tint); color: var(--accent-ink); box-shadow: 0 0 0 1.5px var(--tint-line); }
 .ufb { margin: 0; }
+/* Unit filter: "All units" fixed, the unit pills scroll beside it; a soft fade on a side that has more pills (UnitFilterBar.vue) */
+.ufb-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ufb-all { flex: none; overflow: visible; }
+.ufb-units { flex: 1 1 auto; min-width: 0; --fl: 0px; --fr: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%); }
+.ufb-units.fade-l { --fl: 28px; }
+.ufb-units.fade-r { --fr: 44px; }
+/* More than 5 units: a search bar with the filter button inside it, on the right (UnitFilterBar.vue) */
+.ufs { position: relative; z-index: 6; flex: 1 1 260px; min-width: 0; max-width: 100%; }
+@media (min-width: 641px) { .ufs, .toolbar .ufb.ufs { max-width: 420px; } }
+.ufs-bar { display: flex; align-items: center; gap: 2px; height: 42px; padding: 0 4px 0 14px; background: #fff; border-radius: 999px; box-shadow: 0 0 0 1.5px #eee3dd; transition: box-shadow .15s; }
+.ufs-bar:focus-within { box-shadow: 0 0 0 2px var(--brand); }
+.ufs-bar.picked { background: var(--tint); box-shadow: 0 0 0 1.5px var(--tint-line); }
+.ufs-bar.picked input.ufs-in:not([type=checkbox]):not([type=radio]) { color: var(--accent-ink); font-weight: 700; }
+.ufs-ic { color: var(--mute); display: inline-flex; flex: none; margin-right: 6px; }
+.ufs-bar input.ufs-in:not([type=checkbox]):not([type=radio]) { flex: 1; min-width: 0; width: auto; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font: 600 14.5px var(--font); color: var(--ink); outline: none; }
+input.ufs-in::placeholder { color: var(--mute); font-weight: 500; }
+input.ufs-in::-webkit-search-cancel-button { display: none; }
+.ufs-bar :focus-visible { outline: none; }
+.ufs-btn { flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; color: var(--mute); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background .15s, color .15s; }
+.ufs-btn:hover, .ufs-btn:focus-visible { background: #f4ede9; color: var(--ink); }
+.ufs-filter { color: var(--ink); }
+.ufs-filter.on { background: var(--ink); color: #fff; }
+.ufs-pop { position: absolute; left: 0; right: 0; top: calc(100% + 8px); min-width: 260px; max-height: min(380px, 60vh); overflow: auto; overscroll-behavior: contain; background: #fff; border-radius: 18px; box-shadow: 0 12px 32px #1f232829, 0 0 0 1px var(--line); padding: 6px; animation: rise .18s var(--ease) both; }
+.ufs-group { position: sticky; top: -6px; z-index: 1; background: #fff; padding: 10px 12px 6px; font-size: 12.5px; font-weight: 700; color: var(--mute); text-transform: none; letter-spacing: .01em; }
+.ufs-group span { font-weight: 500; }
+.ufs-opt { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; text-align: left; padding: 10px 12px; border-radius: 12px; cursor: pointer; font: 600 14.5px var(--font); color: var(--ink); }
+.ufs-opt:hover, .ufs-opt.act { background: #f7f1ee; }
+.ufs-opt.on { color: var(--accent-ink); }
+.ufs-code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ufs-n { font-size: 13px; font-weight: 500; color: var(--mute); white-space: nowrap; }
+.ufs-tick { width: 18px; display: inline-flex; color: var(--accent); flex: none; }
+.ufs-none { padding: 16px 12px; color: var(--mute); font-size: 14px; }
+/* Phones: the full list opens as its own page on top of everything */
+.ufs-page { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); animation: rise .2s var(--ease) both; }
+.ufs-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px 8px; font-size: 17px; }
+.ufs-back { width: 40px; height: 40px; border: 0; border-radius: 13px; background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ufs-page-bar { margin: 4px 16px 8px; height: 48px; }
+.ufs-page .ufs-list { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 10px 16px; }
+.ufs-page .ufs-group { top: 0; background: var(--bg); }
+.ufs-page .ufs-opt { padding: 14px 12px; font-size: 15.5px; }
+html.ufs-lock, html.ufs-lock body { overflow: hidden; }
 .pick select { appearance: none; -webkit-appearance: none; width: auto; font: 700 14px var(--font); color: var(--accent-ink); background: var(--tint) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23C2452B' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center; border: 0; border-radius: 999px; padding: 9px 38px 9px 16px; min-height: 0; cursor: pointer; }
 /* segmented switch (tabs inside a page) */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; background: #f1e9e4; border-radius: 16px; padding: 4px; }
@@ -149,15 +195,28 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 
 /* ---------- skeleton loader ---------- */
 .sk-card { padding: 20px; margin-bottom: 14px; }
-.sk { background: linear-gradient(90deg, #efe8e4 25%, #f8f4f1 50%, #efe8e4 75%); background-size: 200% 100%; animation: sk 1.3s infinite linear; border-radius: 8px; }
-@keyframes sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+/* Soft pulse (Dec 2026): the shapes breathe by opacity only, which phones draw without repainting */
+.sk { background: #efe8e4; animation: skpulse 1.6s ease-in-out infinite; border-radius: 8px; }
+@keyframes skpulse { 50% { opacity: .5; } }
+/* Page-shaped loading cards: .sk-t is a bar inside a real text line, so the line keeps the real height */
+.sk-t { display: inline-block; height: .7em; vertical-align: middle; }
+.sk-btn { height: 38px; width: 160px; max-width: 100%; border-radius: 999px; }
+.sk-hero { padding: 24px; } .sk-hero .big { font-size: 32px; line-height: 1.15; margin-top: 4px; } .sk-hero > .sk-btn { margin-top: 16px; }
+.bubble.sk { background: #efe8e4; border-radius: 16px; }
+.sk-ph { height: 160px; border-radius: 0; }
+@media (min-width: 1024px) { .sk-hero { padding: 20px 22px; } .sk-hero .big { font-size: 28px; } .sk-ph { height: 150px; } }
 .sk-title { height: 18px; width: 45%; } .sk-sub { height: 12px; width: 65%; margin: 12px 0 16px; }
 .sk-row { display: flex; justify-content: space-between; gap: 20px; padding: 7px 0; } .sk-l { height: 12px; width: 30%; } .sk-r { height: 12px; width: 36%; }
-.loaded { animation: fadein .2s var(--ease) both; }
+.loaded.rise { animation: fadein .2s var(--ease) both; }
+/* Loader.vue: the loading shapes fade out (120 ms) before the page comes in */
+.ld-leave-active { transition: opacity .12s var(--ease-in, ease-in); }
+.sk-wait.ld-leave-active { animation: none; }   /* its own fade-in would hold it at full strength */
+.ld-leave-to { opacity: 0; }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- app shell: owner ---------- */
 .boot { max-width: 760px; margin: 0 auto; padding: 24px 20px; }
+.boot-head .hi i { width: 200px; max-width: 60%; }
 .bar { padding: 9px 16px; font-size: 13.5px; text-align: center; position: relative; z-index: 30; }
 .bar.offline { background: var(--warn-bg); color: var(--warn); } .bar.update { background: var(--tint); color: var(--accent-ink); }
 .bar-enter-active, .bar-leave-active { transition: opacity .2s; } .bar-enter-from, .bar-leave-to { opacity: 0; }
@@ -228,11 +287,11 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
   .page { padding: 22px 36px 40px; }
   .deco { left: 16px; right: 16px; }
 }
-/* page transitions */
-.route-fade-enter-active, .route-push-enter-active, .route-pop-enter-active { transition: opacity .22s var(--ease), transform .26s var(--ease); }
-.route-fade-leave-active, .route-push-leave-active, .route-pop-leave-active { transition: opacity .1s var(--ease-in); }
-.route-fade-enter-from { opacity: 0; transform: translateY(6px); } .route-fade-leave-to, .route-push-leave-to, .route-pop-leave-to { opacity: 0; }
-.route-push-enter-from { opacity: 0; transform: translateX(18px); } .route-pop-enter-from { opacity: 0; transform: translateX(-18px); }
+/* page transitions for browsers without View Transitions (Dec 2026: quicker, 80 ms out and 180 ms in; see router.js) */
+.route-fade-enter-active, .route-push-enter-active, .route-pop-enter-active { transition: opacity .18s var(--ease), transform .2s var(--ease); }
+.route-fade-leave-active, .route-push-leave-active, .route-pop-leave-active { transition: opacity .08s var(--ease-in); }
+.route-fade-enter-from { opacity: 0; transform: translateY(4px); } .route-fade-leave-to, .route-push-leave-to, .route-pop-leave-to { opacity: 0; }
+.route-push-enter-from { opacity: 0; transform: translateX(12px); } .route-pop-enter-from { opacity: 0; transform: translateX(-12px); }
 
 /* ---------- sign-in pages: a dark Widebed photo behind and a white card; on desktop two columns that fit one screen ---------- */
 .auth { position: relative; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 28px 16px; isolation: isolate; }
@@ -382,7 +441,10 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 
 /* ---------- unit / property photos ---------- */
 .photo { position: relative; height: 160px; background: linear-gradient(135deg, var(--tint-2), var(--tint)); overflow: hidden; }
-.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transform: scale(1.03); transition: opacity .45s var(--ease), transform .45s var(--ease); }
+.photo img.in { opacity: 1; transform: none; }
+.photo img.now { transition: none; }
+.photo.tinted { background-image: none; transition: background-color .3s; }
 .photo .tag { position: absolute; left: 12px; top: 12px; background: #fff; box-shadow: 0 2px 8px #0002; }
 .photo .none { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--accent); text-align: center; font-weight: 700; font-size: 14px; }
 .photo .none span { color: var(--mute); font-weight: 500; font-size: 12.5px; }
@@ -455,27 +517,25 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 
 /* ---------- round 2: welcome animation (after sign-in) ---------- */
 .splash { position: fixed; inset: 0; z-index: 100; background: #2a2420; color: #fff; display: grid; place-items: center; overflow: hidden; cursor: pointer; }
-.splash-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: splashZoom 2.2s var(--ease) both; }
+.splash-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: splashZoom 1s var(--ease) both; }
 .splash::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, #00000080, #000000b8); }
 .splash-in { position: relative; z-index: 1; display: grid; justify-items: center; gap: 8px; text-align: center; padding: 24px; }
-.splash-logo { width: 84px; height: 84px; border-radius: 50%; background: #fff; box-shadow: 0 12px 30px #0000004d; margin-bottom: 8px; animation: splashPop .7s var(--ease) both; }
-.splash-t1 { font-size: 16px; opacity: .9; animation: splashText .5s .25s var(--ease) both; }
-.splash-t2 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; animation: splashText .5s .37s var(--ease) both; }
-@keyframes splashPop { 0% { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1.08); } 100% { transform: scale(1); } }
+.splash-logo { width: 84px; height: 84px; border-radius: 50%; background: #fff; box-shadow: 0 12px 30px #0000004d; margin-bottom: 8px; animation: splashPop .36s var(--ease) both; }
+.splash-t1 { font-size: 16px; opacity: .9; animation: splashText .3s .08s var(--ease) both; }
+.splash-t2 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; animation: splashText .3s .14s var(--ease) both; }
+@keyframes splashPop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 @keyframes splashText { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes splashZoom { from { transform: scale(1.08); } to { transform: scale(1); } }
-.splash-leave-active { transition: transform .55s cubic-bezier(.7, 0, .2, 1), opacity .55s; }
+.splash-leave-active { transition: transform .3s cubic-bezier(.7, 0, .2, 1), opacity .3s; }
 .splash-leave-to { transform: translateY(-100%); }
 @media (prefers-reduced-motion: reduce) { .splash-leave-to { transform: none; opacity: 0; } }
 
-/* ---------- round 2: cards rise in one after another when a page opens or finishes loading ---------- */
-.page > .stack > *, .loaded > .stack > *, .loaded > .stay-grid > * { animation: rise .42s var(--ease) both; }
-.page > .stack > :nth-child(2), .loaded > .stack > :nth-child(2), .loaded > .stay-grid > :nth-child(2) { animation-delay: .05s; }
-.page > .stack > :nth-child(3), .loaded > .stack > :nth-child(3) { animation-delay: .1s; }
-.page > .stack > :nth-child(4), .loaded > .stack > :nth-child(4) { animation-delay: .15s; }
-.page > .stack > :nth-child(5), .loaded > .stack > :nth-child(5) { animation-delay: .2s; }
-.page > .stack > :nth-child(n+6), .loaded > .stack > :nth-child(n+6) { animation-delay: .24s; }
-@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* ---------- cards fade in when a page really waited for the server (first 3 only, 40 ms apart; Loader.vue `rise`). No sliding, so nothing jumps.
+   A page opened from the saved copy just appears; the page change itself is the crossfade. ---------- */
+.loaded.rise > .stack > :nth-child(-n+3), .loaded.rise > .stay-grid > * { animation: fadein .32s var(--ease) both; }
+.loaded.rise > .stack > :nth-child(2), .loaded.rise > .stay-grid > :nth-child(2) { animation-delay: .04s; }
+.loaded.rise > .stack > :nth-child(3) { animation-delay: .08s; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* ---------- round 2: loading shapes look like the page that is coming ---------- */
 .sk-card { overflow: hidden; }
@@ -558,7 +618,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .group-chip { justify-self: start; display: inline-block; font-size: 13px; font-weight: 700; color: var(--mute); background: #fffffff0; border-radius: 999px; padding: 6px 12px; box-shadow: 0 3px 12px #0000001a; }
 
 /* ---------- round 4: one row for filters and the Book button; every button in it the same small size ---------- */
-.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: relative; z-index: 6; }   /* above the cards, so the unit dropdown opens over them */
 .toolbar.glass { padding: 10px 12px; }
 .toolbar .pills, .toolbar .chips { flex-wrap: nowrap; }
 .toolbar .ufb { min-width: 0; max-width: 100%; }
@@ -573,3 +633,99 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .acct-card { display: grid; justify-items: center; text-align: center; gap: 4px; padding: 24px 20px; }
 .acct-card .avatar { width: 72px; height: 72px; font-size: 24px; margin-bottom: 8px; }
 .acct-card b { font-size: 19px; }
+
+/* ---------- round 5 (Dec 2026): the tab bar's highlight slides to the tab you tap ---------- */
+.tabbar { position: fixed; }
+.tabbar a { position: relative; z-index: 1; transition: color .3s var(--ease); }
+.tabbar a.on .ic { background: none; }
+.tabbar a .ic { transition: transform .3s var(--ease), color .3s var(--ease); }
+.tabbar a.on .ic { color: var(--brand); transform: translateY(-1px); }
+.tab-ink { position: absolute; top: 10px; left: 4px; width: calc((100% - 8px) / var(--n)); height: 29px; display: flex; justify-content: center; pointer-events: none;
+  transform: translateX(calc(var(--i) * 100%)); transition: transform .38s cubic-bezier(.3, 1.25, .45, 1); }
+.tab-ink::before { content: ''; width: 54px; height: 29px; border-radius: 999px; background: var(--tint); }
+.tabbar a:focus:not(:focus-visible), .sidenav a:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+.sidenav nav a { transition: background .25s var(--ease), color .25s var(--ease); }
+
+/* ---------- round 5: filters and tabs change smoothly ---------- */
+.pill, .chips button, .seg button { transition: background .25s var(--ease), color .25s var(--ease), box-shadow .25s var(--ease), transform .15s var(--ease); }
+.pill:active, .chips button:active, .seg button:active { transform: scale(.95); }
+.pill.on, .chips button.on { animation: pillOn .3s var(--ease); }
+@keyframes pillOn { 0% { transform: scale(.94); } 60% { transform: scale(1.03); } 100% { transform: none; } }
+.grid-cards > * { animation: fadein .32s var(--ease) both; }
+.grid-cards > :nth-child(2) { animation-delay: .04s; } .grid-cards > :nth-child(n+3) { animation-delay: .08s; }
+/* Opened from the saved copy: the cards are simply there (duration 0, so changing a filter a second later still animates) */
+.loaded.calm .grid-cards > * { animation-duration: 0s; animation-delay: 0s; }
+
+/* ---------- round 5: two lines in the Home tiles (e.g. "2 units" / "2 with guests") ---------- */
+.tile span.soft { display: block; }
+@media (prefers-reduced-motion: reduce) { .tab-ink, .pill, .chips button, .seg button { transition: none; } .pill.on, .chips button.on, .grid-cards > * { animation: none; } }
+/* segmented tabs (unit page, terms): the white highlight slides between them */
+.seg.slide { position: relative; }
+.seg.slide::before { content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px - (var(--n) - 1) * 4px) / var(--n)); border-radius: 12px; background: #fff; box-shadow: 0 1px 3px #0000001a;
+  transform: translateX(calc(var(--i) * (100% + 4px))); transition: transform .38s cubic-bezier(.3, 1.2, .45, 1); }
+.seg.slide button { position: relative; z-index: 1; }
+.seg.slide button.on { background: none; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .seg.slide::before { transition: none; } }
+
+/* ---------- Dec 2026: smoother and quicker ---------- */
+/* View Transitions (router.js): the page crossfades in 180 ms; the side menu, top bar and tab bar hold still; the tab
+   highlight and a unit's photo travel to their new place. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .16s; animation-timing-function: ease-out; }
+::view-transition-group(*) { animation-duration: .28s; animation-timing-function: cubic-bezier(.22, 1, .36, 1); }
+html[data-nav=pop] ::view-transition-group(*) { animation-duration: .25s; }
+.sidenav { view-transition-name: wb-sidenav; }
+.topbar { view-transition-name: wb-topbar; }
+.tabbar { view-transition-name: wb-tabbar; }
+.tab-ink { view-transition-name: wb-tab-ink; }
+/* .deco (header photo) has no name of its own: a named layer is drawn above the rest of the page during a change, so the photo covered the cards */
+html.has-vt .tab-ink { transition: none; }
+
+/* Loading shapes fade in only if loading takes longer than 150 ms (Loader.vue) */
+.sk-wait { animation: fadein .2s .15s var(--ease) both; }
+
+/* Buttons and cards answer a finger or a mouse: press sinks 1 px and to 98.5%; with a mouse a linked card lifts 2 px */
+.btn:not(:disabled):active { transform: translateY(1px) scale(.985); transition-duration: .09s; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) { transform: translateY(-1px); }
+  .btn:hover:not(:disabled):active { transform: translateY(1px) scale(.985); }
+  a.tile, a.card.hov { transition: transform .18s var(--ease), box-shadow .18s var(--ease); }
+  a.tile:hover, a.card.hov:hover { transform: translateY(-2px); }
+}
+a.tile:active, a.card.hov:active { transform: scale(.99); transition-duration: .09s; }
+@media (prefers-reduced-motion: reduce) {
+  .sk-wait { animation: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+/* Top line (Dec 2026): a page change still waiting after half a second shows a thin coral line creeping across the top (router.js) */
+.navline { position: fixed; left: 0; right: 0; top: 0; height: 3px; background: var(--brand); transform-origin: 0 50%; transform: scaleX(0); opacity: 0; z-index: 100; pointer-events: none; view-transition-name: wb-navline; }
+.navline.run { opacity: 1; animation: navcreep 8s cubic-bezier(.1, .6, .3, 1) forwards; }
+.navline.end { opacity: 0; transform: scaleX(1); transition: transform .2s var(--ease), opacity .25s .15s; }
+@keyframes navcreep { from { transform: scaleX(.08); } to { transform: scaleX(.9); } }
+
+/* Live update marker (LiveMark.vue): a green dot and when the PMS was last checked; arrows turn while a check runs */
+/* it sits on the header photo, so it gets the light pill the other labels on the photo use */
+.live-mark { justify-self: start; display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 600; color: var(--mute); background: #fffffff0; border-radius: 999px; padding: 5px 11px; box-shadow: 0 3px 12px #0000001a; }
+.live-mark .d { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.live-mark .ar { display: none; color: var(--accent); flex: none; }
+.live-mark.go .d { display: none; }
+.live-mark.go .ar { display: block; animation: spin .8s linear infinite; }
+.live-mark span { animation: fadein .25s var(--ease) both; }
+@media (prefers-reduced-motion: reduce) { .navline.run { animation: none; transform: scaleX(.5); } .live-mark.go .ar { animation: none; } }
+
+/* Photos loading (Dec 2026): the frame breathes softly until the photo arrives, then the photo fades in.
+   PropertyPhoto.vue sets .waiting; other photos use v-img-load (lib/imgload.js), which sets .img-wait on the frame. */
+.photo.waiting::before, .thumb.img-wait::before { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; animation: phwait 1.6s ease-in-out infinite; pointer-events: none; }
+.photo img { position: relative; }
+@keyframes phwait { 50% { opacity: .38; } }
+img.img-ld { opacity: 0; }
+.thumb img, .vw-body img { transition: opacity .35s var(--ease); }
+.vw-body.img-wait::after { content: ''; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 3px solid #ffffff55; border-top-color: #fff; animation: spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .photo.waiting::before, .thumb.img-wait::before { animation: none; opacity: .2; } }
+
+/* Background first (Dec 2026, App.vue photoDone): the header photo fades in, then the page's cards come in front of it */
+.deco img { opacity: 0; transition: opacity .4s var(--ease); }
+.deco img.in { opacity: 1; }
+.shell .page { transition: opacity .45s var(--ease), transform .45s var(--ease); }
+.shell.bg-wait .page { opacity: 0; transform: translateY(8px); transition: none; }
+@media (prefers-reduced-motion: reduce) { .deco img, .shell .page { transition: none; } .shell.bg-wait .page { transform: none; } }

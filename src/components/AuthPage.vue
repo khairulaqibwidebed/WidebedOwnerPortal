@@ -3,7 +3,7 @@
        Desktop: two columns, the photo on the left and the form on the right, so it fits one screen. -->
   <div class="auth">
     <aside class="auth-art">
-      <img :src="kind === 'tenant' ? '/img/bg-tenant.jpg' : '/img/signin-owner.jpg'" alt="" aria-hidden="true" />
+      <img :src="kind === 'tenant' ? '/img/bg-tenant.webp' : '/img/signin-owner.webp'" alt="" aria-hidden="true" />
       <div class="auth-art-text">
         <div class="a-brand"><img src="/logo-mark.png" alt="" /><b>Widebed</b></div>
         <div class="a-copy">

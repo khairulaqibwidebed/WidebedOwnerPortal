@@ -1,9 +1,12 @@
 <template>
   <div class="stack lg">
     <!-- Tenant portal, Cleaning (api/tenant.js -> api/_cleaning.js). Dec 2026: asked one question per screen. Rules, prices and payment logic unchanged. -->
-    <div class="page-head" v-if="!mode || !info || !info.enabled"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
+    <!-- The title comes in with the page (inside the Loader): a new request opens on its own step title instead, so a title shown
+         while loading would vanish the moment the answer arrives. Shown here only with an error. -->
+    <div class="page-head" v-if="error"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
     <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
       <div v-if="info" class="stack">
+        <div class="page-head" v-if="!mode || !info.enabled"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
         <div v-if="msg" class="ok pop" role="status">✓ {{ msg }}</div>
 
         <!-- The current (or last) request -->
@@ -153,6 +156,8 @@
 import Loader from '@/components/Loader.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { tcall } from '@/lib/tenant.js';
+import { live } from '@/lib/live.js';
+import { keepDraft, takeDraft } from '@/lib/drafts.js';
 import { rm, dateTime } from '@/lib/format.js';
 import { icon } from '@/lib/icons.js';
 
@@ -204,8 +209,14 @@ export default {
     },
     qrExt() { return /^data:image\/jpe?g/.test(this.info?.pay?.qr || '') ? '.jpg' : '.png'; }
   },
-  mounted() { this.load(); },
-  unmounted() { if (this.up.preview) URL.revokeObjectURL(this.up.preview); },
+  mounted() {
+    // The choices and the step are kept over a reload (lib/drafts.js). The payment screenshot is not.
+    this.dropDraft = keepDraft('cleaning', () => (this.mode && !this.busy && this.f.date ? { mode: this.mode, step: this.step, f: { ...this.f } } : null), () => this.busy || this.up.busy);
+    this.load();
+    // Near-live: after every live check (about every 10 s) the cleaning is asked for again quietly (lib/live.js)
+    this.$watch(() => live.at, () => this.quiet());
+  },
+  unmounted() { this.dropDraft?.(); if (this.up.preview) URL.revokeObjectURL(this.up.preview); },
   methods: {
     dayText(d) { return d ? `${DOWL[new Date(d + 'T00:00:00Z').getUTCDay()]}, ${+d.slice(8, 10)} ${MONTH[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : ''; },
     when: dateTime,
@@ -231,9 +242,40 @@ export default {
     },
     async load() {
       this.loading = true; this.error = '';
-      try { this.apply(await tcall('cleaning')); }
+      try { this.apply(await tcall('cleaning')); this.putBack(takeDraft('cleaning')); }
       catch (e) { if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } }); this.error = e.message; }
       finally { this.loading = false; }
+    },
+    // A saved draft is checked against what is free now; anything no longer possible goes back to that step
+    putBack(d) {
+      if (!d?.f || !this.info.enabled) return;
+      if (d.mode === 'change' ? !this.r?.canChange : !this.info.canNew) return;
+      this.mode = d.mode === 'change' ? 'change' : 'new';
+      const f = { ...blank(), ...this.f, ...d.f };
+      if (!this.pickable.includes(f.date)) { f.date = ''; f.slotId = ''; }
+      else if (!(this.freeOf(f.date, f.slotId) > 0)) f.slotId = '';
+      if (!(this.info.types || []).some(t => t.id === f.typeId)) f.typeId = this.info.types?.length === 1 ? this.info.types[0].id : '';
+      if (f.payMethod === 'qr' && !this.info.pay?.qrOk) f.payMethod = 'cash';
+      this.f = f;
+      const missing = this.steps.findIndex(s => (s === 'day' && !f.date) || (s === 'time' && !f.slotId) || (s === 'type' && !f.typeId));
+      this.step = Math.max(0, Math.min(Number(d.step) || 0, this.steps.length - 1, missing < 0 ? Infinity : missing));
+      this.page = Math.max(0, this.months.indexOf(f.date.slice(0, 7)));
+      if (d.f.date && (!f.date || !f.slotId)) this.formErr = 'The time you picked is no longer free. Please choose again.';
+    },
+    // A quiet refresh never takes away what the tenant is doing: while they pick a day, time or type, pay or confirm a cancel,
+    // only the data under the form changes (free days, status), and a day or time that was just taken is cleared with a note.
+    // Otherwise the page redraws as on opening.
+    async quiet() {
+      if (this.loading || this.busy || this.up.busy || !this.info) return;
+      try {
+        const info = await tcall('cleaning');
+        if (JSON.stringify(info) === JSON.stringify(this.info)) return;
+        const doing = this.ask || this.up.file || (this.mode && (this.step > 0 || this.f.date || this.f.slotId || this.mode === 'change'));
+        if (!doing) return this.apply(info);
+        this.info = info;
+        if (this.mode && this.f.date && !this.pickable.includes(this.f.date)) { this.f.date = ''; this.f.slotId = ''; this.step = 0; this.formErr = 'The day you picked was just taken. Please choose another.'; }
+        else if (this.mode && this.f.slotId && !(this.freeOf(this.f.date, this.f.slotId) > 0)) { this.f.slotId = ''; this.step = Math.min(this.step, this.steps.indexOf('time')); this.formErr = 'The time you picked was just taken. Please choose another.'; }
+      } catch { /* signed out or offline: the next full load handles it */ }
     },
     startChange() { this.f = blank(); this.page = 0; this.step = 0; this.formErr = ''; this.msg = ''; this.mode = 'change'; },
     next() { this.formErr = ''; if (this.canNext) { this.step = Math.min(this.step + 1, this.steps.length - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); } },

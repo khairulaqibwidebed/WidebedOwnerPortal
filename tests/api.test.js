@@ -1,9 +1,9 @@
 // Checks the server functions with a pretend PMS and a pretend portal database (no network, test data only).
 // The point: an owner only ever gets their own units, stays, paid statements and visible tickets.
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, createSign } from 'node:crypto';
 
-const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
 process.env.PMS_ADMIN_JSON = JSON.stringify({ client_email: 'pms@x', private_key: privateKey, project_id: 'pms-test' });
 process.env.PORTAL_ADMIN_JSON = JSON.stringify({ client_email: 'portal@x', private_key: privateKey, project_id: 'portal-test' });
 process.env.PORTAL_FIREBASE_API_KEY = 'key';
@@ -19,10 +19,12 @@ const reads = [];
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 
 const users = {};
+let certFetches = 0;
 globalThis.fetch = async (url, init = {}) => {
   url = String(url); const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
   if (url.startsWith('https://identitytoolkit.googleapis.com') && url.includes('accounts:lookup')) { const u = users[body.idToken]; return u ? json({ users: [u] }) : json({}, 400); }
   if (url.startsWith('https://identitytoolkit.googleapis.com') && url.includes('accounts:signUp')) { if (users[`new-${body.email}`]) return json({ error: { message: 'EMAIL_EXISTS' } }, 400); users[`new-${body.email}`] = 1; return json({ localId: 'n' }); }
+  if (url.startsWith('https://www.googleapis.com/robot/v1/metadata/x509/securetoken')) { certFetches++; return { ...json({ k1: publicKey }), headers: { get: () => 'public, max-age=3600' } }; }
   if (url.startsWith('https://oauth2.googleapis.com')) return json({ access_token: 'tok', expires_in: 3600 });
   const m = /projects\/([^/]+)\/databases\/\(default\)\/documents(.*)$/.exec(url);
   if (!m) throw new Error('unexpected fetch ' + url);
@@ -219,5 +221,38 @@ describe('owner booking requests', () => {
   it('at most 10 waiting at once', async () => {
     for (let i = 0; i < 10; i++) expect((await call('tok-A', 'requestBooking', { unitId: 'uA1', arrival: day(100 + i * 3), departure: day(101 + i * 3) })).status).toBe(200);
     expect((await call('tok-A', 'requestBooking', { unitId: 'uA1', arrival: day(200), departure: day(201) })).status).toBe(400);
+  });
+});
+
+// Dec 2026 (speed): a Firebase ID token is checked on the server with Google's public keys; Google's account lookup still runs alongside.
+describe('signed sign-in tokens', () => {
+  const { privateKey: otherKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const b = v => Buffer.from(JSON.stringify(v)).toString('base64url');
+  const jwt = (claims, key = privateKey, kid = 'k1') => {
+    const now = Math.floor(Date.now() / 1000);
+    const head = b({ alg: 'RS256', kid, typ: 'JWT' }), body = b({ aud: 'portal-test', iss: 'https://securetoken.google.com/portal-test', iat: now - 10, exp: now + 3600, ...claims });
+    return `${head}.${body}.${createSign('RSA-SHA256').update(`${head}.${body}`).sign(key, 'base64url')}`;
+  };
+  it('accepts a correctly signed token and sends the terms with the Home answer', async () => {
+    const t = jwt({ sub: 'uA', email: 'owner.a@example.com', email_verified: true });
+    users[t] = users['tok-A'];
+    const r = await call(t, 'overview');
+    expect(r.status).toBe(200); expect(r.data.profile.name).toBe('Owner A');
+    expect(r.data.terms).toMatchObject({ accepted: false });
+    expect(certFetches).toBeGreaterThan(0);
+  });
+  it('refuses a token signed with another key, or for another project', async () => {
+    const bad = jwt({ sub: 'uA', email: 'owner.a@example.com', email_verified: true }, otherKey);
+    expect((await call(bad, 'overview')).status).toBe(401);
+    const other = jwt({ sub: 'uA', email: 'owner.a@example.com', email_verified: true, aud: 'someone-else' });
+    expect((await call(other, 'overview')).status).toBe(401);
+  });
+  it('refuses when Google says the token belongs to someone else or the account is gone', async () => {
+    const t = jwt({ sub: 'uZ', email: 'owner.a@example.com', email_verified: true });
+    users[t] = users['tok-A'];   // Google answers uA, the token says uZ
+    expect((await call(t, 'overview')).status).toBe(401);
+    const gone = jwt({ sub: 'uY', email: 'owner.a@example.com', email_verified: true });
+    expect((await call(gone, 'overview')).status).toBe(401);
+    expect(store['portal-test']['ownerLinks/uY']).toBeUndefined();   // nothing written for a token Google did not confirm
   });
 });

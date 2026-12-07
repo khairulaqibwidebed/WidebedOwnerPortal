@@ -34,6 +34,7 @@
 </template>
 <script>
 import { call } from '@/lib/api.js';
+import { keepDraft, takeDraft } from '@/lib/drafts.js';
 import { dmy } from '@/lib/format.js';
 import RangeCalendar from '@/components/RangeCalendar.vue';
 export default {
@@ -47,9 +48,25 @@ export default {
     ready() { return !!(this.unit && this.arrival && this.departure && this.nights > 0 && this.arrival >= this.today); }
   },
   watch: { unit() { this.arrival = ''; this.departure = ''; } },
-  mounted() { document.body.style.overflow = 'hidden'; },
-  unmounted() { document.body.style.overflow = ''; },
+  mounted() {
+    document.body.style.overflow = 'hidden';
+    this.putBack(takeDraft('booking'));
+    // Kept over a reload (lib/drafts.js). Not once sent, or while sending.
+    this.dropDraft = keepDraft('booking', () => (this.done || this.busy ? null : { scope: this.unitId, unit: this.unit, arrival: this.arrival, departure: this.departure, note: this.note }), () => this.busy);
+  },
+  unmounted() { document.body.style.overflow = ''; this.dropDraft?.(); },
   methods: {
+    async putBack(d) {
+      if (!d || d.scope !== this.unitId) return;
+      if (this.units.some(u => u.id === d.unit) || (this.unitId && d.unit === this.unitId)) this.unit = d.unit;
+      await this.$nextTick();   // choosing the unit clears the dates, so they go in after
+      this.note = String(d.note || '');
+      if (!d.arrival) return;
+      // The dates are checked again: they may have passed or been booked meanwhile
+      const taken = d.departure && this.busyFor.some(b => d.arrival < b.departure && d.departure > b.arrival);
+      if (d.arrival < this.today || taken) { this.error = 'The dates you picked are no longer free. Please pick them again.'; return; }
+      this.arrival = d.arrival; this.departure = d.departure || '';
+    },
     async send() {
       if (!this.ready || this.busy) return;
       this.busy = true; this.error = '';

@@ -13,19 +13,18 @@
 //   ticketFiles { id }      -> { files }                              photos and videos of one ticket
 // Everything is read from the PMS with the server's own key and cut down to this owner's units. Nothing is written to the PMS.
 import { randomUUID } from 'node:crypto';
-import { HttpError, caller, ownerOf, pms, portal, setDoc, query, getDoc, driveToken, listFolder, payslipFolder, lower, myDay, monthsBack, send, fail } from './_lib.js';
+import { HttpError, caller, ownerOf, pms, portal, setDoc, query, getDoc, driveToken, listFolder, payslipFolder, lower, myDay, monthsBack, send, fail, cached } from './_lib.js';
 import { load, day, nightsOf, fileLines, ticketOf, statementOf } from './_data.js';
 
 // Terms of Use / Privacy Notice: bump this date when the text changes so everyone is asked to agree again (KEEP IN STEP with src/lib/legal.js)
 const TERMS_VERSION = '2026-11-27-v1';
 const pick = (o, keys) => Object.fromEntries(keys.filter(k => o?.[k] != null && o[k] !== '').map(k => [k, o[k]]));
 
-const staysCache = new Map();
-async function staysCached(key, rows) {
-  const hit = staysCache.get(key);
-  if (hit && Date.now() - hit.at < 30000) return hit.v;
-  const v = await stays(rows); staysCache.set(key, { at: Date.now(), v }); return v;
-}
+// Bookings and repairs are read once per unit. Kept 5 seconds (Dec 2026, near-live): open pages ask every 10 seconds, and
+// several pages and tabs asking at once still share one read
+const staysCache = cached(5000), ticketsCache = cached(5000);
+const keyOf = (owner, rows) => `${owner.ownerId}:${rows.map(r => r.id).join(',')}`;
+const staysCached = (owner, rows) => staysCache.get(keyOf(owner, rows), () => stays(rows));
 // 27 Nov 2026: gross rental of one stay = the room rental the guest was charged for the stay, BEFORE OTA commission, fees and SST.
 //  eZee booking: 'All Room Charges (Exclusive of Tax)' (allRoomCharges, with any saved edit winning). Cleaning, deposit and other charges are not in it.
 //  Widebed (offline) booking: short stay = rental (total for the stay); long stay (30+ nights) = monthlyRent, shown per month.
@@ -37,11 +36,15 @@ function grossOf(b, src) {
   const v = money(long ? (b.monthlyRent || b.rental) : b.rental);
   return v == null ? {} : { grossRental: v, grossPer: long ? 'month' : 'stay' };
 }
+// The booking fields stays() and grossOf() use. KEEP IN STEP with them: a field missing here simply reads as empty.
+const OFFLINE_FIELDS = ['status', 'arrival', 'departure', 'nights', 'ezeeReservationNo', 'longTerm', 'monthlyRent', 'rental'];
+const EZEE_FIELDS = ['status', 'arrival', 'departure', 'nights', 'reservationNo', 'allRoomCharges', 'edits.allRoomCharges'];
 async function stays(rows) {
   const k = pms(), months = monthsBack(14, 3), out = [];
   await Promise.all(rows.map(async r => {
-    const [off, ez] = await Promise.all([query(k, 'offlineBookings', [['unitId', 'EQUAL', r.id]], 500),
-      query(k, 'bookings', [['unitId', 'EQUAL', r.id], ['departureMonth', 'IN', months]], 500)]);
+    // Dec 2026 (speed): only the fields used below are read, not whole bookings (guest details, notes and history stay in the PMS)
+    const [off, ez] = await Promise.all([query(k, 'offlineBookings', [['unitId', 'EQUAL', r.id]], 500, OFFLINE_FIELDS),
+      query(k, 'bookings', [['unitId', 'EQUAL', r.id], ['departureMonth', 'IN', months]], 500, EZEE_FIELDS)]);
     const have = new Set(off.map(b => String(b.ezeeReservationNo || '')).filter(Boolean));
     const add = (b, src) => {
       if (lower(b.status) === 'cancelled' || !b.arrival || !b.departure) return;
@@ -50,7 +53,9 @@ async function stays(rows) {
     };
     off.forEach(b => add(b, 'Widebed')); ez.filter(b => !have.has(String(b.reservationNo || b.id))).forEach(b => add(b, 'eZee'));
   }));
-  return out.sort((a, b) => b.arrival.localeCompare(a.arrival));
+  // Units are read at the same time and finish in any order: the full sort keeps the list in the same order on every read, so
+  // live data (src/lib/live.js) only sees a change when something really changed
+  return out.sort((a, b) => b.arrival.localeCompare(a.arrival) || a.unit.localeCompare(b.unit) || b.departure.localeCompare(a.departure) || a.source.localeCompare(b.source));
 }
 
 // ---------- Owner booking requests (27 Nov 2026) ----------
@@ -61,7 +66,7 @@ async function myRequests(owner, rows) {
   const ids = new Set(rows.map(r => r.id));
   const list = await query(pms(), 'ownerBookingRequests', [['ownerId', 'EQUAL', owner.ownerId]], 300);
   return list.filter(r => ids.has(r.unitId) && r.status !== 'cancelled').map(requestOf)
-    .sort((a, b) => b.arrival.localeCompare(a.arrival));
+    .sort((a, b) => b.arrival.localeCompare(a.arrival) || String(a.id).localeCompare(String(b.id)));
 }
 // The owner asks staff to book their own unit. Staff see it in the PMS (Portfolio > Bookings, Owner requests) and a notification goes to Directors and Operations.
 async function requestBooking(owner, user, row, b) {
@@ -75,7 +80,7 @@ async function requestBooking(owner, user, row, b) {
   const mine = await myRequests(owner, [row]);
   const clash = (a, d) => arrival < d && departure > a;
   if (mine.some(r => ['pending', 'confirmed'].includes(r.status) && clash(r.arrival, r.departure))) throw new HttpError(400, 'You already have a request for these dates.');
-  if ((await staysCached(`${owner.ownerId}:${row.id}`, [row])).some(s => clash(s.arrival, s.departure))) throw new HttpError(400, 'This unit is already booked on some of these dates.');
+  if ((await stays([row])).some(s => clash(s.arrival, s.departure))) throw new HttpError(400, 'This unit is already booked on some of these dates.');
   const waiting = (await query(pms(), 'ownerBookingRequests', [['ownerId', 'EQUAL', owner.ownerId], ['status', 'EQUAL', 'pending']], 50)).length;
   if (waiting >= 10) throw new HttpError(400, 'You have 10 requests waiting. Please wait for Widebed to answer some of them.');
   const id = 'obr_' + randomUUID().replace(/-/g, '').slice(0, 20), now = new Date();
@@ -107,14 +112,15 @@ async function tickets(rows) {
         status: TICKET[t.status] || 'In progress', hasFiles: !!t.driveFolderId });
     }
   }));
-  return out.sort((a, b) => b.date.localeCompare(a.date));
+  // Same date: by unit, then by repair, so the order never changes between reads (see stays above)
+  return out.sort((a, b) => b.date.localeCompare(a.date) || a.unit.localeCompare(b.unit) || String(a.id).localeCompare(String(b.id)));
 }
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') throw new HttpError(405, 'POST only.');
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     const user = await caller(req);
-    const owner = await ownerOf(user);
+    const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     if (b.action === 'terms' || b.action === 'acceptTerms') {
       const path = `ownerLinks/${user.uid}`;
       if (b.action === 'acceptTerms') await setDoc(portal(), path, { termsVersion: TERMS_VERSION, termsAcceptedAt: new Date().toISOString() });
@@ -128,13 +134,17 @@ export default async function handler(req, res) {
     switch (b.action) {
       case 'overview': {
         // Occupied today? From the same bookings as the Check-ins page (Widebed and eZee); a stay counts from check-in day up to, not including, check-out day
-        const today = myDay(), st = await staysCached(`${owner.ownerId}:${rows.map(r => r.id).join(',')}`, rows).catch(() => null);
+        // Dec 2026 (speed): the terms answer comes with it, so the first screen needs one request instead of two
+        const today = myDay();
+        const [st, link] = await Promise.all([staysCached(owner, rows).catch(() => null),
+          getDoc(portal(), `ownerLinks/${user.uid}`).catch(() => undefined)]);
         const busy = new Set((st || []).filter(s => s.arrival <= today && s.departure > today).map(s => s.unit));
-        return send(res, 200, { profile: { name: owner.name, email: user.email },
+        const terms = link === undefined ? null : { version: TERMS_VERSION, accepted: link?.termsVersion === TERMS_VERSION, acceptedAt: link?.termsAcceptedAt || '' };
+        return send(res, 200, { profile: { name: owner.name, email: user.email }, terms,
           units: rows.map(r => ({ id: r.id, code: r.code, property: r.property, propertyInfo: pick(r.info, ['address', 'city', 'state']),
             details: pick(r.details, ['type', 'bedrooms', 'bathrooms', 'sizeSqft', 'carParks']), arrangement: r.arrangement, feePct: r.feePct, owner_since: r.from || '', occupied: st ? busy.has(r.code) : null, propertyId: r.propertyId, hasPhoto: !!r.photo })) });
       }
-      case 'stays': return send(res, 200, { today: myDay(), stays: await staysCached(`${owner.ownerId}:${rows.map(r => r.id).join(',')}`, rows) });
+      case 'stays': return send(res, 200, { today: myDay(), stays: await staysCached(owner, rows) });
       case 'bookingRequests': return send(res, 200, { requests: await myRequests(owner, rows) });
       case 'requestBooking': {
         if (!b.unitId) throw new HttpError(400, 'Please choose a unit.');
@@ -163,7 +173,7 @@ export default async function handler(req, res) {
         const files = folder ? (await listFolder(tok, folder)).filter(f => !f.mimeType.startsWith('application/vnd.google-apps')) : [];
         return send(res, 200, { files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType })) });
       }
-      case 'tickets': return send(res, 200, { tickets: await tickets(rows) });
+      case 'tickets': return send(res, 200, { tickets: await ticketsCache.get(keyOf(owner, rows), () => tickets(rows)) });
       case 'ticket': {
         const t = await ticketOf(all, String(b.id || '')), r = all.find(x => x.id === t.unitId);
         return send(res, 200, { ticket: { id: t.id, unit: r.code, unitId: r.id, property: r.property, title: String(t.title || 'Maintenance').slice(0, 120), date: String(t.reportDate || '').slice(0, 10),
@@ -173,7 +183,7 @@ export default async function handler(req, res) {
         const t = await ticketOf(all, String(b.id || ''));
         if (!t.driveFolderId) return send(res, 200, { files: [] });
         const files = (await listFolder(await driveToken(), t.driveFolderId)).filter(f => /^(image|video)\//.test(f.mimeType));
-        return send(res, 200, { files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: +f.size || 0, at: f.createdTime || '' })).sort((a, b) => a.at.localeCompare(b.at)) });
+        return send(res, 200, { files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: +f.size || 0, at: f.createdTime || '' })).sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)) });   // fixed order, so live checks only see real changes
       }
       default: throw new HttpError(400, 'Unknown request.');
     }

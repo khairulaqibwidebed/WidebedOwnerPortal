@@ -9,14 +9,51 @@ import { load, ticketOf, statementOf } from './_data.js';
 
 export const config = { maxDuration: 60 };
 
+const PHOTO_WIDTH = 1600, PHOTO_SMALL = 400 * 1024;   // originals under 400 KB are already light: sent as they are
+// Sizes the browser may ask for with &w=: 1600 (default: building photos, a repair photo opened full screen) and 600 (the small
+// squares on a repair page; for a video, a still picture of it)
+const WIDTHS = new Set([600, 1600]);
+// Resized building and repair photos are kept in this server's memory for 10 minutes (up to 80 pictures / 40 MB), so the next
+// look gets them without asking Drive again. Each one keeps the Drive folders it sits in, so a repair photo is only ever sent
+// after the same folder check as before. Never slips, and never whole videos.
+const kept = new Map(), KEEP_MS = 10 * 60000, KEEP_MAX = 80, KEEP_BYTES = 40 * 1024 * 1024;
+const keptBytes = () => [...kept.values()].reduce((n, x) => n + x.buf.length, 0);
+function keep(key, v) {
+  kept.delete(key); kept.set(key, v);
+  while (kept.size > KEEP_MAX || keptBytes() > KEEP_BYTES) kept.delete(kept.keys().next().value);
+}
+// Drive's resized copy of an image, from its thumbnail link: { buf, type } or null (no thumbnail, Drive refused it, not an image)
+async function resized(tok, file, link, w, parents) {
+  if (!link) return null;
+  try {
+    // the link ends in a size such as =s220; ask for the width instead (Drive never makes it bigger than the original)
+    const url = /=s\d+(-[a-z0-9-]+)?$/i.test(link) ? link.replace(/=s\d+(-[a-z0-9-]+)?$/i, `=w${w}`) : `${link}=w${w}`;
+    const r = await fetch(url, { headers: { Authorization: `Bearer ${tok}` } });
+    const type = r.headers.get('content-type') || '';
+    if (!r.ok || !/^image\//.test(type)) { r.body?.cancel?.(); return null; }
+    const v = { buf: Buffer.from(await r.arrayBuffer()), type, at: Date.now(), parents: parents || [] };
+    keep(`${file}|${w}`, v);
+    return v;
+  } catch { return null; }
+}
+
+function sendPhoto(res, t) {
+  res.status(200);
+  res.setHeader('Content-Type', t.type);
+  res.setHeader('Content-Length', t.buf.length);
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.end(t.buf);
+}
+
 export default async function handler(req, res) {
   try {
     if (req.method !== 'GET') throw new HttpError(405, 'GET only.');
     const u = new URL(req.url, 'http://x');
     const kind = u.searchParams.get('k'), id = u.searchParams.get('id') || '', f = u.searchParams.get('f') || '';
+    const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : PHOTO_WIDTH;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(f)) throw new HttpError(400, 'Bad request.');
     const user = await caller(req, u.searchParams.get('t') || '');
-    const owner = await ownerOf(user);
+    const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     const { rows } = await load(owner);
     const tok = await driveToken();
     let folder = '';
@@ -26,10 +63,29 @@ export default async function handler(req, res) {
     // property: the browser never knows the Drive file ID (it sends f=photo); the server uses the one the PMS set
     const file = kind === 'property' ? (rows.find(r => r.propertyId === id && r.photo)?.photo || '') : f;
     if (kind === 'property' && !/^[A-Za-z0-9_-]{1,80}$/.test(file)) throw new HttpError(404, 'Not found.');
-    const meta = await fileMeta(tok, file);
+    // A building or repair photo already resized and kept here: sent straight away, without asking Drive anything
+    // (a repair photo only when it sits in this repair's folder, the same check as below)
+    const small = kind === 'property' || kind === 'ticket';
+    const hit = small && !req.headers.range && kept.get(`${file}|${w}`);
+    if (hit && Date.now() - hit.at < KEEP_MS && (kind === 'property' || (folder && hit.parents.includes(folder)))) return sendPhoto(res, hit);
+    // one Drive request: the file's details and, for a building or repair file, its thumbnail link
+    const meta = small
+      ? await (await dg(`${DRIVE_API}/files/${file}?fields=id,name,mimeType,size,parents,thumbnailLink&supportsAllDrives=true`, tok)).json()
+      : await fileMeta(tok, file);
     if (kind === 'property') { if (!/^image\//.test(meta.mimeType || '')) throw new HttpError(404, 'Not found.'); }
     else if (!folder || !(meta.parents || []).includes(folder)) throw new HttpError(404, 'Not found.');
     if (kind === 'ticket' && !/^(image|video)\//.test(meta.mimeType)) throw new HttpError(404, 'Not found.');
+    // Building photos (Dec 2026, speed): Drive's own resized copy, 1600 px wide, instead of the original (often 4000 px and several MB).
+    // That is sharp on the cards and the unit page, also on high-resolution screens; the original in Drive is never changed.
+    // A small original, or a resized copy Drive cannot give, is sent as it is.
+    // Repair files (Dec 2026, speed): photos come resized like building photos; a video asked for with &w= gets a still picture
+    // of it for its square (the video itself still plays from the original, with Range requests)
+    const image = /^image\//.test(meta.mimeType || ''), still = kind === 'ticket' && /^video\//.test(meta.mimeType || '') && u.searchParams.has('w');
+    if (small && !req.headers.range && ((image && Number(meta.size) > PHOTO_SMALL) || still)) {
+      const t = await resized(tok, file, meta.thumbnailLink, w, meta.parents);
+      if (t) return sendPhoto(res, t);
+      if (still) throw new HttpError(404, 'No picture for this video.');
+    }
     const r = await dg(`${DRIVE_API}/files/${file}?alt=media&supportsAllDrives=true`, tok, { headers: { 'Accept-Encoding': 'identity', ...(req.headers.range ? { Range: req.headers.range } : {}) } });
     res.status(r.status);
     res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');

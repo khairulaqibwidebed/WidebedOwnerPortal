@@ -20,8 +20,9 @@
           <p v-else-if="!files.length" class="soft">No photos or videos yet.</p>
           <div v-else class="media">
             <button v-for="(f, n) in files" :key="f.id" class="thumb" type="button" :aria-label="'Open ' + f.name" @click="view = { items: files, start: n }">
-              <video v-if="f.mimeType.startsWith('video/')" :src="f.url + '#t=0.1'" preload="metadata" muted playsinline></video>
-              <img v-else :src="f.url" :alt="f.name" loading="lazy" />
+              <!-- The squares use a small copy (600 px); a video shows a still picture of it, and only loads itself if there is none -->
+              <video v-if="f.mimeType.startsWith('video/') && f.noStill" :src="f.url + '#t=0.1'" preload="metadata" muted playsinline></video>
+              <img v-else v-img-load :src="f.thumb" :alt="f.name" loading="lazy" @error="f.mimeType.startsWith('video/') && (f.noStill = true)" />
               <span v-if="f.mimeType.startsWith('video/')" class="play">▶</span>
               <span v-if="f.at" class="stamp">{{ dateTime(f.at) }}</span>
             </button>
@@ -40,6 +41,7 @@ import { call, fileUrl } from '@/lib/api.js';
 import { icon } from '@/lib/icons.js';
 import { dmy, dateTime } from '@/lib/format.js';
 import { repairWord, repairTone, repairSentence } from '@/lib/repairs.js';
+import { live } from '@/lib/live.js';
 export default {
   components: { Loader, Viewer, RepairTrack },
   data() { return { loading: true, error: '', t: null, files: [], filesBusy: false, filesErr: '', view: null }; },
@@ -47,7 +49,11 @@ export default {
     word() { return repairWord(this.t?.status); }, tone() { return repairTone(this.t?.status); }, sentence() { return repairSentence(this.t?.status); },
     back() { const f = this.$route.query.from; return f ? { to: `/units/${f}?tab=maintenance`, label: 'Unit' } : { to: '/maintenance', label: 'Repairs' }; }
   },
-  mounted() { this.load(); },
+  mounted() {
+    this.load();
+    // Near-live: after every live check (about every 10 s) the repair is asked for again quietly; it redraws only if it changed
+    this.$watch(() => live.at, () => this.quiet());
+  },
   methods: {
     icon, dmy, dateTime,
     async load() {
@@ -55,12 +61,34 @@ export default {
       try { this.t = (await call('ticket', { id: this.$route.params.id })).ticket; this.loadFiles(); }
       catch (e) { this.error = e.message; } finally { this.loading = false; }
     },
+    // Near-live: after every live check (about every 10 s) the repair and its photos and videos are asked for again quietly.
+    // Only what changed is redrawn: a new photo or video is added, a removed one goes, and the ones already on screen are kept
+    // as they are (they never load again).
+    async quiet() {
+      if (this.loading || !this.t || this.quietBusy) return;
+      this.quietBusy = true;
+      try {
+        const t = (await call('ticket', { id: this.$route.params.id })).ticket;
+        if (JSON.stringify(t) !== JSON.stringify(this.t)) this.t = t;
+        if (!t.hasFiles) { if (this.files.length) this.files = []; return; }
+        if (this.filesBusy) return;
+        const { files } = await call('ticketFiles', { id: t.id });
+        const ids = files.map(f => f.id).join(','), had = this.files.map(f => f.id).join(',');
+        if (ids === had) return;
+        const old = new Map(this.files.map(f => [f.id, f]));
+        this.files = await Promise.all(files.map(f => old.get(f.id) || this.withUrls(f)));
+        this.filesErr = '';
+      } catch { /* offline or server busy: the next check tries again */ }
+      finally { this.quietBusy = false; }
+    },
+    // url: the photo (1600 px) or video for the full-screen viewer; thumb: the small copy for the squares (api/file.js &w=600)
+    async withUrls(f) { const url = await fileUrl('ticket', this.t.id, f.id); return { ...f, url, thumb: url + '&w=600', noStill: false }; },
     async loadFiles() {
       if (!this.t.hasFiles) return;
       this.filesBusy = true; this.filesErr = '';
       try {
         const { files } = await call('ticketFiles', { id: this.t.id });
-        this.files = await Promise.all(files.map(async f => ({ ...f, url: await fileUrl('ticket', this.t.id, f.id) })));
+        this.files = await Promise.all(files.map(f => this.withUrls(f)));
       } catch (e) { this.filesErr = e.message; } finally { this.filesBusy = false; }
     }
   }

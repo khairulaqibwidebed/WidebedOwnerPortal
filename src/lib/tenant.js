@@ -17,7 +17,7 @@ const addOne = d => new Date(Date.parse(d + 'T00:00:00Z') + 864e5).toISOString()
 
 export const tenant = reactive({ s: read() });
 export const tenantSignedIn = () => !!tenant.s?.token;
-export function tenantSignOut() { localStorage.removeItem(KEY); tenant.s = null; }
+export function tenantSignOut() { localStorage.removeItem(KEY); try { sessionStorage.removeItem('wb-draft'); } catch { /* no drafts */ } tenant.s = null; }
 
 async function post(body, token) {
   let r;
