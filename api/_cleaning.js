@@ -165,7 +165,7 @@ export async function folder(tok, parent, name, create = true) {
   return (await (await dg(`${DRIVE_API}/files?supportsAllDrives=true&fields=id`, tok, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parent] }) })).json()).id;
 }
-async function payFolder(tok, payId, label, month, create = true) {
+export async function payFolder(tok, payId, label, month, create = true) {
   const kind = await folder(tok, driveRoot(), 'Offline Payments', create); if (!kind) return '';
   const m = await folder(tok, kind, month, create); if (!m) return '';
   const tag = payId.slice(-5);

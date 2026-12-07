@@ -168,3 +168,15 @@ Every confirmed booking (not Awaiting payment) gets a Cleaning tab on the portal
 - Publish PMS rules Draft 1.36 (firebase/firestore.rules).
 - QR screenshots need Drive upload: set `DRIVE_SCRIPT_URL` and `DRIVE_SCRIPT_KEY` on the Owner Portal (same values as the PMS).
   `GOOGLE_SERVICE_ACCOUNT_JSON` alone is read-only here, so uploads would fail.
+
+## Tenant portal: Utility bills (7 Dec 2026)
+Page `/t/bills` (tab Bills, tile on My stay). Code: `api/_bills.js`, `src/pages/tenant/Bills.vue`.
+- Operations save a bill in the PMS (Utility Forms, `utilityBills`). The tenant sees it at once (read live, nothing copied).
+- The tenant ticks bills, pays by the branch QR or by bank transfer (no payment gateway) and uploads the receipt
+  (Drive: Offline Payments / month / folder, same as Cleaning).
+- That makes a PMS `offlinePayments` record, status Pending, `source: 'tenantPortal'`, `tenantBills [{ billId, amount }]`, an
+  empty Utilities part. Finance are notified. The bill stays Unpaid and shows "Being checked"; it can't be paid twice.
+- Accounting set the payment to Checked on Offline Payments: the PMS links it to the bills in the same save and they turn Paid
+  (or Partly paid). Deleting the payment makes the bills payable again.
+- Bank details: PMS Settings > Branch Management > a branch > Payment (new Bank and Account no. boxes, PMS rules Draft 1.39).
+  No QR and no account no. = the tenant is told to contact Widebed.

@@ -95,8 +95,13 @@ export default {
     this.text = takeDraft(key) || '';
     this.dropDraft = keepDraft(key, () => this.text.trim() || null, () => this.busy);
     this.subscribe();
+    // 7 Dec 2026: the chat opens at the newest message and stays there while the page sizes the list (IssueChatPage fits it
+    // to the screen after the messages arrive) or the phone keyboard opens, unless the person scrolled up to read
+    this.stick = true;
+    this.sizer = new ResizeObserver(() => { if (this.stick) this.toBottom(); });
+    this.sizer.observe(this.$refs.list);
   },
-  beforeUnmount() { this.stopSource?.(); this.dropDraft?.(); },
+  beforeUnmount() { this.stopSource?.(); this.dropDraft?.(); this.sizer?.disconnect(); },
   methods: {
     initial(name) { return (name || 'You').trim()[0].toUpperCase(); },
     subscribe() {
@@ -113,9 +118,9 @@ export default {
       }, e => { this.err = e.message; this.loading = false; });
     },
     near() { const el = this.$refs.list; return !el || el.scrollHeight - el.scrollTop - el.clientHeight < NEAR; },
-    toBottom() { const el = this.$refs.list; if (el) el.scrollTop = el.scrollHeight; this.newBelow = false; },
+    toBottom() { const el = this.$refs.list; if (el) el.scrollTop = el.scrollHeight; this.newBelow = false; this.stick = true; },
     follow() { if (!this.newBelow) this.toBottom(); },
-    onScroll() { if (this.newBelow && this.near()) this.newBelow = false; },
+    onScroll() { this.stick = this.near(); if (this.newBelow && this.stick) this.newBelow = false; },
     timeOf(d) { return d ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : 'Just now'; },
     dayLabel(d) {
       if (!d) return 'Today';
