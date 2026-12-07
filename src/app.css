@@ -22,6 +22,11 @@
 html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
 body { overflow-x: hidden; }
+/* Dec 2026 fix: the scrollbar's own width was never reserved, so a page shorter or taller than the one before it made the
+   browser's scrollbar appear or disappear - shifting the whole shell (side menu, top bar, content) sideways by a few pixels
+   right as the page changed. Reserving the gutter always keeps the layout still regardless of a page's height. */
+html { overflow-y: scroll; }
+@supports (scrollbar-gutter: stable) { html { overflow-y: auto; scrollbar-gutter: stable; } }
 h1, h2, h3, p { margin: 0; }
 a { color: var(--accent); text-decoration: none; }
 button { font: inherit; }
@@ -73,6 +78,8 @@ a.item { transition: background .15s; } a.item:hover { background: #fffaf8; }
 .btn.is-busy { position: relative; overflow: hidden; }
 .btn.is-busy::after { content: ''; position: absolute; inset: 0; background: currentColor; opacity: .16; transform-origin: 0 50%; transform: scaleX(0); animation: busyfill 6s cubic-bezier(.1, .6, .3, 1) forwards; pointer-events: none; }
 @keyframes busyfill { to { transform: scaleX(.92); } }
+/* Upload buttons: the fill follows the percentage shown (lib/progress.js) */
+.btn.is-busy.up-bar::after { animation: none; transform: scaleX(var(--p, 0)); transition: transform .1s linear; }
 .btn.is-busy:disabled { opacity: .85; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
@@ -234,13 +241,18 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .on-band .dots i:not(.on):not(.done) { background: #ffffff8c; }
 .blob { position: absolute; border-radius: 50%; z-index: -1; pointer-events: none; }
 .blob.a { width: 260px; height: 260px; background: #fde3db; opacity: .55; right: -110px; top: 300px; }
-.blob.b { width: 200px; height: 200px; background: #fdece8; opacity: .7; left: -90px; top: 62%; }
+/* The left circle (7 Dec 2026): part of the background, fixed to the screen, so it never moves with the cards, scrolling or a
+   page's height. clip-path cuts the part left of the page, so it does not show over the side menu (see the widths below). */
+.blob.b { position: fixed; width: 200px; height: 200px; background: #fdece8; opacity: .7; left: -90px; top: 62vh; top: 62lvh; clip-path: inset(0 0 0 90px); }
+@media (min-width: 641px) { .blob.b { left: 6px; } }   /* side menu 96px - 90px */
+@media (min-width: 1024px) { .blob.b { left: 142px; } }   /* side menu 232px - 90px */
 .topbar { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 12px; min-height: calc(62px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 16px 0; background: #ffffffeb; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 1px 0 #0000000f; }
 .topbar .logo { width: 38px; height: 38px; border-radius: 50%; display: block; }
 .topbar .tb-title { font-weight: 800; font-size: 17px; letter-spacing: -0.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar .tb-back { width: 40px; height: 40px; border-radius: 13px; border: 0; background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
 .topbar .tb-right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
-.icon-link { position: relative; width: 40px; height: 40px; border-radius: 14px; background: #fff; color: var(--ink); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--line); }
+.icon-link { border: 0; padding: 0; cursor: pointer; position: relative; width: 40px; height: 40px; border-radius: 14px; background: #fff; color: var(--ink); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--line); }
+.icon-link > span:not(.dot) { display: flex; }   /* else the icon sits on a text line, a few px above the middle */
 .icon-link .dot { position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border-radius: 50%; background: var(--brand); border: 2px solid #fff; }
 .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--tint); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; flex: none; }
 .page { width: 100%; max-width: 1180px; margin: 0 auto; padding: 16px 20px calc(96px + env(safe-area-inset-bottom)); }
@@ -255,7 +267,8 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .sidenav .brand { display: flex; align-items: center; gap: 12px; padding: 0 8px 22px; color: var(--ink); }
 .sidenav .brand img { width: 42px; height: 42px; border-radius: 50%; }
 .sidenav .brand b { font-size: 19px; letter-spacing: -0.01em; }
-.sidenav nav { display: grid; gap: 6px; }
+.sidenav nav { display: grid; gap: 6px; position: relative; }
+.side-ink { display: none; }
 .sidenav nav a { display: flex; align-items: center; gap: 14px; height: 52px; padding: 0 16px; border-radius: 14px; color: #4b5058; font-weight: 600; font-size: 15.5px; transition: background .15s; }
 .sidenav nav a:hover { background: #fdf6f3; }
 .sidenav nav a.on { background: var(--tint); color: var(--accent-ink); } .sidenav nav a.on svg { color: var(--brand); }
@@ -263,8 +276,12 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .sidenav .me b { display: block; font-size: 14.5px; } .sidenav .me span { font-size: 13px; color: var(--mute); }
 @media (min-width: 641px) {
   .tabbar { display: none; }
-  .shell { display: grid; grid-template-columns: 96px minmax(0, 1fr); }
-  .sidenav { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 0; height: 100vh; height: 100dvh; background: #fff; box-shadow: 1px 0 0 var(--line); padding: 18px 8px; align-items: center; z-index: 10; }
+  /* Fixed, not sticky (Dec 2026 fix): sticky only holds while the side menu's own box has room to move within its grid
+     row, so on a page much taller than the menu (e.g. Help's FAQ list) it used to run out of room and scroll away with
+     the page, leaving only its bottom "my account" row behind. Fixed to the viewport, it never does; .main is simply
+     offset by its width instead of sharing a grid with it. */
+  .sidenav { display: flex; flex-direction: column; gap: 6px; position: fixed; top: 0; left: 0; bottom: 0; width: 96px; background: #fff; box-shadow: 1px 0 0 var(--line); padding: 18px 8px; align-items: center; z-index: 10; }
+  .main { margin-left: 96px; }
   .sidenav .brand { padding: 0 0 14px; } .sidenav .brand b, .sidenav .me div { display: none; }
   .sidenav nav a { flex-direction: column; justify-content: center; gap: 4px; width: 76px; height: auto; padding: 10px 0; font-size: 12px; }
   .sidenav .me { padding: 0; background: none; }
@@ -275,11 +292,16 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
   .deco { left: 12px; right: 12px; top: 0; }
 }
 @media (min-width: 1024px) {
-  .shell { grid-template-columns: 232px minmax(0, 1fr); }
-  .sidenav { padding: 20px 14px; align-items: stretch; gap: 4px; }
+  .main { margin-left: 232px; }
+  .sidenav { padding: 20px 14px; align-items: stretch; gap: 4px; width: 232px; }
   .sidenav .brand { padding: 0 6px 18px; gap: 10px; } .sidenav .brand img { width: 36px; height: 36px; } .sidenav .brand b { font-size: 17px; }
   .sidenav .brand b, .sidenav .me div { display: block; }
   .sidenav nav { gap: 4px; }
+  /* The active tab's highlight slides to its new place instead of cross-fading (same language as the phone tab bar's tab-ink) */
+  .side-ink { display: block; position: absolute; left: 0; right: 0; top: 0; height: 44px; border-radius: 14px; background: var(--tint);
+    transform: translateY(calc(var(--i) * (44px + 4px))); transition: transform .35s cubic-bezier(.3, 1.2, .45, 1); z-index: 0; pointer-events: none; }
+  .sidenav nav a { position: relative; z-index: 1; }
+  .sidenav nav a.on { background: none; }
   .sidenav nav a { flex-direction: row; justify-content: flex-start; gap: 12px; width: auto; height: 44px; padding: 0 14px; font-size: 14.5px; }
   .sidenav .me { padding: 10px; background: var(--bg); gap: 10px; } .sidenav .me b { font-size: 13.5px; } .sidenav .me span { font-size: 12px; }
   .sidenav .me .avatar { width: 36px; height: 36px; font-size: 13px; }
@@ -444,7 +466,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transform: scale(1.03); transition: opacity .45s var(--ease), transform .45s var(--ease); }
 .photo img.in { opacity: 1; transform: none; }
 .photo img.now { transition: none; }
-.photo.tinted { background-image: none; transition: background-color .3s; }
+.photo.pending { background: var(--line-2); }   /* a photo is on its way: a card shade, a little darker for contrast */
 .photo .tag { position: absolute; left: 12px; top: 12px; background: #fff; box-shadow: 0 2px 8px #0002; }
 .photo .none { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--accent); text-align: center; font-weight: 700; font-size: 14px; }
 .photo .none span { color: var(--mute); font-weight: 500; font-size: 12.5px; }
@@ -658,7 +680,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 
 /* ---------- round 5: two lines in the Home tiles (e.g. "2 units" / "2 with guests") ---------- */
 .tile span.soft { display: block; }
-@media (prefers-reduced-motion: reduce) { .tab-ink, .pill, .chips button, .seg button { transition: none; } .pill.on, .chips button.on, .grid-cards > * { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .tab-ink, .side-ink, .pill, .chips button, .seg button { transition: none; } .pill.on, .chips button.on, .grid-cards > * { animation: none; } }
 /* segmented tabs (unit page, terms): the white highlight slides between them */
 .seg.slide { position: relative; }
 .seg.slide::before { content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px - (var(--n) - 1) * 4px) / var(--n)); border-radius: 12px; background: #fff; box-shadow: 0 1px 3px #0000001a;

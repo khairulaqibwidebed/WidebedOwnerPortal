@@ -16,7 +16,7 @@
               <div style="text-align: right"><small>Check-out</small><b>{{ dayShort(s.departure) }}</b><span>{{ s.departure.slice(0, 4) }}</span></div>
             </div>
             <div v-if="night > 0" style="margin-top: 14px">
-              <div style="height: 6px; border-radius: 6px; background: #ffffff33"><div :style="{ width: progress + '%', height: '100%', borderRadius: '6px', background: '#fff' }"></div></div>
+              <div style="height: 6px; border-radius: 6px; background: #ffffff33; overflow: hidden"><div class="stay-fill" :style="{ width: (barIn ? progress : 0) + '%' }"></div></div>
               <p style="font-size: 13px; margin-top: 6px">Night {{ night }} of {{ s.nights }}{{ s.longTerm ? ' · monthly stay' : '' }} · booking {{ s.bookingNo }}</p>
             </div>
             <p v-else style="font-size: 13px; margin-top: 12px">Booking {{ s.bookingNo }}{{ s.longTerm ? ' · monthly stay' : '' }}</p>
@@ -58,7 +58,7 @@ import { dmy, rm, dayShort } from '@/lib/format.js';
 
 export default {
   components: { Loader },
-  data() { return { loading: !stay.s || !!stay.s._restored, error: '', showCode: false, dmy, rm }; },
+  data() { return { loading: !stay.s || !!stay.s._restored, error: '', showCode: false, barIn: false, dmy, rm }; },
   computed: {
     s() { return stay.s; },
     // Which night of the stay it is today (0 before check-in or after check-out)
@@ -71,13 +71,17 @@ export default {
   methods: {
     icon, dayShort,
     async load() {
-      this.loading = !stay.s || !!stay.s._restored; this.error = '';
+      this.loading = !stay.s || !!stay.s._restored; this.error = ''; this.barIn = false;
       try { await getStay(true); }
       catch (e) {
         // Session no longer works (password reset, access ended): back to sign-in, with the reason shown there
         if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } });
         this.error = e.message;
-      } finally { this.loading = false; }
+      } finally {
+        this.loading = false;
+        // Starts at 0% and fills to the real night count (a frame apart, so the browser paints the empty bar first)
+        requestAnimationFrame(() => requestAnimationFrame(() => (this.barIn = true)));
+      }
     },
   }
 };
@@ -90,6 +94,9 @@ export default {
 .hero-dates { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin-top: 16px; }
 .hero-dates small { display: block; font-size: 12.5px; opacity: .85; } .hero-dates b { display: block; font-size: 18px; font-weight: 800; } .hero-dates span { font-size: 12.5px; opacity: .85; }
 .nights { background: #ffffff26; border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 700; }
+/* The stay bar fills in from 0 on load instead of appearing already at its mark */
+.stay-fill { height: 100%; border-radius: 6px; background: #fff; transition: width 1.1s cubic-bezier(.16, 1, .3, 1); }
+@media (prefers-reduced-motion: reduce) { .stay-fill { transition: none; } }
 .door { display: flex; flex-direction: column; gap: 12px; }
 .door-head { display: flex; align-items: center; gap: 12px; }
 .door-head div { display: grid; min-width: 0; }

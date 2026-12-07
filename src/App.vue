@@ -4,6 +4,7 @@
     <aside class="sidenav"></aside>
     <div class="main">
       <div class="deco" aria-hidden="true"><img src="/img/header.webp" alt="" :class="{ in: photoIn }" @load="photoDone" @error="photoDone" /></div>
+      <div class="blob b" aria-hidden="true"></div>
       <header class="topbar"></header>
       <main class="page"><div class="stack lg"><div class="boot-head"><h1 class="hi"><i class="sk sk-t"></i></h1></div><div class="card sk-card"><div class="sk sk-title"></div><div class="sk sk-sub"></div><div class="sk-row"><div class="sk sk-l"></div><div class="sk sk-r"></div></div></div></div></main>
     </div>
@@ -26,7 +27,8 @@
     <div v-if="inApp || inTenant" class="shell" :class="[inTenant ? 'tenant' : 'owner', { 'bg-wait': !cardsIn }]">
       <aside class="sidenav">
         <router-link :to="homePath" class="brand" aria-label="Widebed home"><img class="mark" src="/logo-mark.png" alt="" /><img class="word" src="/logo-wordmark.png" alt="Widebed · Happy home away from home" /></router-link>
-        <nav aria-label="Main">
+        <nav aria-label="Main" :style="{ '--n': navTabs.length, '--i': Math.max(idx, 0) }">
+          <span v-if="idx >= 0" class="side-ink" aria-hidden="true"></span>
           <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span v-html="icon(t.icon)"></span><span>{{ t.label }}</span></router-link>
         </nav>
         <router-link :to="acctPath" class="me" :class="{ on: $route.path === acctPath }" title="My account"><span class="avatar" v-html="letter"></span><div><b>{{ whoName }}</b><span>{{ inTenant ? 'Tenant' : 'Owner' }}</span></div><span class="go" v-html="icon('chev', 16)"></span></router-link>
@@ -40,7 +42,7 @@
           <router-link v-else :to="homePath"><img src="/logo-mark.png" alt="Widebed home" class="logo" /></router-link>
           <div class="tb-title">{{ $route.meta.title }}</div>
           <div class="tb-right">
-            <router-link v-if="!inTenant" to="/updates" class="icon-link" aria-label="Updates"><span v-html="icon('bell', 20)"></span><span v-if="updates.fresh" class="dot"></span></router-link>
+            <UpdatesBell v-if="!inTenant" />
             <router-link :to="acctPath" class="avatar" aria-label="My account" v-html="letter"></router-link>
           </div>
         </header>
@@ -63,10 +65,10 @@ import router, { hasVT, navLine } from '@/router.js';
 import { configured } from '@/firebase.js';
 import { icon } from '@/lib/icons.js';
 import { me, getOverview, initials } from '@/lib/overview.js';
-import { updates } from '@/lib/updates.js';
 import { call, refreshCalls } from '@/lib/api.js';
 import { startLive, stopLive } from '@/lib/live.js';
 import WelcomeSplash from '@/components/WelcomeSplash.vue';
+import UpdatesBell from '@/components/UpdatesBell.vue';
 import { watchBand } from '@/lib/band.js';
 import { stay, getStay, refreshStay } from '@/lib/stay.js';
 
@@ -80,9 +82,9 @@ function prefetch(tenant) {
 }
 
 export default {
-  components: { WelcomeSplash },
+  components: { WelcomeSplash, UpdatesBell },
   data() {
-    return { welcome: '', photoIn: false, cardsIn: false, vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, updates, navLine,
+    return { welcome: '', photoIn: false, cardsIn: false, vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, navLine,
       tenantTabs: [
         { to: '/t/stay', label: 'My stay', icon: 'home' },
         { to: '/t/cleaning', label: 'Cleaning', icon: 'broom' },
