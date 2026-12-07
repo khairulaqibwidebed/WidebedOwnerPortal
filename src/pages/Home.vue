@@ -3,8 +3,7 @@
   <div class="stack lg">
     <!-- The button sits on the header's bottom row, under the avatar, so it lines up with the cards' right edge (home-head) -->
     <div class="page-head home-head" style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap">
-      <div><p class="soft">{{ hello }},</p><h1 class="hi">{{ name }}</h1><LiveMark :style="{ marginTop: '8px', visibility: loading ? 'hidden' : null }" /></div>
-      <router-link :to="{ path: '/stays', query: { book: 1 } }" class="btn wide-only"><span v-html="icon('plus', 20)"></span>Book my own unit</router-link>
+      <div><p class="soft">{{ hello }},</p><h1 class="hi">{{ name }}</h1></div>
     </div>
     <Loader :loading="loading" :error="error" @retry="load">
       <template #shapes>
@@ -57,7 +56,6 @@
               <span class="tag" :class="u.occupied ? 'green' : ''" style="margin-left: auto">{{ u.occupied ? 'Guest staying' : u.occupied === false ? 'Empty right now' : '' }}</span></router-link>
           </section>
         </div>
-        <router-link :to="{ path: '/stays', query: { book: 1 } }" class="btn block phone-only"><span v-html="icon('plus', 20)"></span>Book my own unit</router-link>
       </div>
     </Loader>
   </div>
@@ -66,7 +64,6 @@
 <script>
 import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
-import LiveMark from '@/components/LiveMark.vue';
 import { call } from '@/lib/api.js';
 import { getOverview } from '@/lib/overview.js';
 import { buildUpdates, noteUpdates } from '@/lib/updates.js';
@@ -75,7 +72,7 @@ import { rm, monthName, dayShort, greeting } from '@/lib/format.js';
 
 const ok = p => p.catch(() => null);   // one missing part does not stop the page
 export default {
-  components: { Loader, LiveMark },
+  components: { Loader },
   data() { return { loading: true, error: '', profile: null, units: [], stays: [], today: '', payments: [], tickets: [], requests: [], hello: greeting() }; },
   computed: {
     name() { return this.profile?.name || 'Welcome'; },

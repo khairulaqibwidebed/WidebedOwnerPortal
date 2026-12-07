@@ -42,7 +42,7 @@
           <router-link v-else :to="homePath"><img src="/logo-mark.png" alt="Widebed home" class="logo" /></router-link>
           <div class="tb-title">{{ $route.meta.title }}</div>
           <div class="tb-right">
-            <router-link v-if="!inTenant" to="/updates" class="icon-link" aria-label="Updates"><span v-html="icon('bell', 20)"></span><span v-if="updates.fresh" class="dot"></span></router-link>
+            <UpdatesBell v-if="!inTenant" />
             <router-link :to="acctPath" class="avatar" aria-label="My account" v-html="letter"></router-link>
           </div>
         </header>
@@ -65,10 +65,10 @@ import router, { hasVT, navLine } from '@/router.js';
 import { configured } from '@/firebase.js';
 import { icon } from '@/lib/icons.js';
 import { me, getOverview, initials } from '@/lib/overview.js';
-import { updates } from '@/lib/updates.js';
 import { call, refreshCalls } from '@/lib/api.js';
 import { startLive, stopLive } from '@/lib/live.js';
 import WelcomeSplash from '@/components/WelcomeSplash.vue';
+import UpdatesBell from '@/components/UpdatesBell.vue';
 import { watchBand } from '@/lib/band.js';
 import { stay, getStay, refreshStay } from '@/lib/stay.js';
 
@@ -82,9 +82,9 @@ function prefetch(tenant) {
 }
 
 export default {
-  components: { WelcomeSplash },
+  components: { WelcomeSplash, UpdatesBell },
   data() {
-    return { welcome: '', photoIn: false, cardsIn: false, vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, updates, navLine,
+    return { welcome: '', photoIn: false, cardsIn: false, vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, navLine,
       tenantTabs: [
         { to: '/t/stay', label: 'My stay', icon: 'home' },
         { to: '/t/cleaning', label: 'Cleaning', icon: 'broom' },
