@@ -26,7 +26,8 @@
     <div v-if="inApp || inTenant" class="shell" :class="[inTenant ? 'tenant' : 'owner', { 'bg-wait': !cardsIn }]">
       <aside class="sidenav">
         <router-link :to="homePath" class="brand" aria-label="Widebed home"><img class="mark" src="/logo-mark.png" alt="" /><img class="word" src="/logo-wordmark.png" alt="Widebed · Happy home away from home" /></router-link>
-        <nav aria-label="Main">
+        <nav aria-label="Main" :style="{ '--n': navTabs.length, '--i': Math.max(idx, 0) }">
+          <span v-if="idx >= 0" class="side-ink" aria-hidden="true"></span>
           <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span v-html="icon(t.icon)"></span><span>{{ t.label }}</span></router-link>
         </nav>
         <router-link :to="acctPath" class="me" :class="{ on: $route.path === acctPath }" title="My account"><span class="avatar" v-html="letter"></span><div><b>{{ whoName }}</b><span>{{ inTenant ? 'Tenant' : 'Owner' }}</span></div><span class="go" v-html="icon('chev', 16)"></span></router-link>
