@@ -4,6 +4,7 @@
     <aside class="sidenav"></aside>
     <div class="main">
       <div class="deco" aria-hidden="true"><img src="/img/header.webp" alt="" :class="{ in: photoIn }" @load="photoDone" @error="photoDone" /></div>
+      <div class="blob b" aria-hidden="true"></div>
       <header class="topbar"></header>
       <main class="page"><div class="stack lg"><div class="boot-head"><h1 class="hi"><i class="sk sk-t"></i></h1></div><div class="card sk-card"><div class="sk sk-title"></div><div class="sk sk-sub"></div><div class="sk-row"><div class="sk sk-l"></div><div class="sk sk-r"></div></div></div></div></main>
     </div>

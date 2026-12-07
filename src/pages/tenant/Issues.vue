@@ -6,7 +6,7 @@
       <button v-if="info && !open && info.canNew" type="button" class="btn report top" @click="start"><span v-html="icon('plus', 20)"></span>Report an issue</button>
     </div>
     <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
-      <div v-if="info" class="stack">
+      <div v-if="info" class="stack" :class="{ switched }">
         <div v-if="msg" class="ok pop" role="status">✓ {{ msg }}</div>
 
         <form v-if="open" class="card pad stack" @submit.prevent="send" novalidate>
@@ -117,7 +117,7 @@ const put = (url, file) => new Promise((resolve, reject) => {
 
 export default {
   components: { Loader },
-  data() { return { loading: true, error: '', info: null, open: false, f: blank(), busy: false, formErr: '', msg: '', photos: [], folder: null, pct: 0, seen: readSeen(), tab: 'open', AREA_ICON }; },
+  data() { return { loading: true, error: '', info: null, open: false, f: blank(), busy: false, formErr: '', msg: '', photos: [], folder: null, pct: 0, seen: readSeen(), tab: 'open', switched: false, AREA_ICON }; },
   computed: {
     openList() { return (this.info?.issues || []).filter(t => !PAST.includes(t.status)); },
     pastList() { return (this.info?.issues || []).filter(t => PAST.includes(t.status)); },
@@ -128,6 +128,8 @@ export default {
       return parts.join(', ') || 'Tell Widebed about a problem in your unit.';
     }
   },
+  // The cards fade in when the page first loads only: after a filter change they swap at once
+  watch: { tab() { this.switched = true; } },
   mounted() {
     // A half-typed report is kept over a reload (lib/drafts.js)
     this.dropDraft = keepDraft('issue', () => (this.open && !this.busy && (this.f.title || this.f.body || this.f.area) ? { ...this.f } : null), () => this.busy);
@@ -229,6 +231,7 @@ export default {
 .is-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .is-tabs { padding: 2px; }
 .is-card { display: grid; gap: 12px; }
+.switched > .is-card, .switched > .empty { animation: none !important; }
 .is-card.tap { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .15s var(--ease), box-shadow .15s var(--ease); }
 .is-card.tap:active { transform: scale(.985); }
 .is-card.tap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

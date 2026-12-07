@@ -241,7 +241,11 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .on-band .dots i:not(.on):not(.done) { background: #ffffff8c; }
 .blob { position: absolute; border-radius: 50%; z-index: -1; pointer-events: none; }
 .blob.a { width: 260px; height: 260px; background: #fde3db; opacity: .55; right: -110px; top: 300px; }
-.blob.b { width: 200px; height: 200px; background: #fdece8; opacity: .7; left: -90px; top: 62%; }
+/* The left circle (7 Dec 2026): part of the background, fixed to the screen, so it never moves with the cards, scrolling or a
+   page's height. clip-path cuts the part left of the page, so it does not show over the side menu (see the widths below). */
+.blob.b { position: fixed; width: 200px; height: 200px; background: #fdece8; opacity: .7; left: -90px; top: 62vh; top: 62lvh; clip-path: inset(0 0 0 90px); }
+@media (min-width: 641px) { .blob.b { left: 6px; } }   /* side menu 96px - 90px */
+@media (min-width: 1024px) { .blob.b { left: 142px; } }   /* side menu 232px - 90px */
 .topbar { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 12px; min-height: calc(62px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 16px 0; background: #ffffffeb; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 1px 0 #0000000f; }
 .topbar .logo { width: 38px; height: 38px; border-radius: 50%; display: block; }
 .topbar .tb-title { font-weight: 800; font-size: 17px; letter-spacing: -0.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
