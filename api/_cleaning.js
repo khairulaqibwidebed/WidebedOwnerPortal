@@ -23,8 +23,8 @@
 //   hard: `hard` cleanings per session. soft: housekeepers on that property's roster for that session (full day, or that
 //   slot) + offset; nobody on the roster = 0 (no booking until Operations plan staff). A day in `days` overrides the
 //   property for that day only. A property never set = hard, 2. Waiting and accepted requests use a place.
-import { createHmac, randomBytes } from 'node:crypto';
-import { HttpError, pms, getDoc, getDocTimed, batchGet, query, commit, lower, myDay, driveToken, driveRoot, dg, DRIVE_API } from './_lib.js';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { HttpError, pms, getDoc, getDocTimed, batchGet, query, commit, lower, myDay, driveToken, driveRoot, dg, listFolder, DRIVE_API } from './_lib.js';
 import { day } from './_data.js';
 
 export const OPEN = ['pending', 'assigned'];
@@ -206,6 +206,7 @@ async function show(c, r) {
     payMethod: r.payMethod || '', amount: Number.isFinite(r.amount) ? r.amount : null, paid: paidOf(r), payStatus, payRejectReason,
     rejectReason: r.status === 'rejected' ? r.rejectReason || '' : '', cancelledByTenant: r.status === 'cancelled' && /tenant/i.test(r.closedByName || ''),
     canChange: canChange(r), canCancel: canCancel(r), needsPay: needsPay(r),
+    review: reviewOf(r), canReview: canReview(r),
     changeUntil: OPEN.includes(r.status) ? new Date(sessionStart(r.date, r.slotTime) - CUTOFF_MS).toISOString() : '' };
 }
 
@@ -357,4 +358,85 @@ export async function cleaningCash(b) {
     note('operations', null, `Cash instead: cleaning ${r.unitCode || ''}`.trim(), `${r.tenantName || 'The tenant'} will pay the cleaning on ${dayText(r.date)} (${r.slotLabel}) in cash${amt} to the housekeeper after the cleaning, instead of ${r.payMethod === 'bank' ? 'bank transfer' : 'QR'}.`, r.id)];
   if (r.assignedUid) writes.push(note('', r.assignedUid, `Collect cash: ${r.unitCode || ''}`.trim(), `The tenant will pay the cleaning on ${dayText(r.date)} (${r.slotLabel}) in cash${amt}. Please collect it after the cleaning.`, r.id));
   await commit(c.k, writes);
+}
+
+// ---------- the tenant's review after the cleaning (8 Dec 2026, Khairul) ----------
+// Once a cleaning is Done, the tenant may rate it once: 1 to 5 stars, a comment (optional, 500 characters) and up to 5 photos
+// (optional). Final once sent. Kept on the request as tenantReview { stars, comment, photos: [{ name, url }], driveFolderId }
+// with tenantReviewAt. The PMS rules need no change: staff can only update open requests (pending / assigned), never a done
+// one, and only this server writes these fields. The review card shows on the last cleaning until the tenant asks for another.
+// Operations are notified; 1 or 2 stars say "Low rating" in the notification title.
+// Photos go to Widebed PMS Files / Cleaning Reviews / <month> / "Cleaning review <unit> <date> (<last 5 of request id>)".
+const MAX_REVIEW_PHOTOS = 5, REVIEW_PHOTO_BYTES = 10 * 1024 * 1024;
+const canReview = r => !!r && r.status === 'done' && !r.tenantReview;
+// The photos come as short-lived signed links to /api/file?k=review (api/file.js checks the file is still in the review's folder)
+const REVIEW_FILE_HOURS = 2;
+export const signReviewFile = (reqId, fileId, exp) => createHmac('sha256', process.env.TENANT_SESSION_SECRET || '').update(`review-file:${reqId}:${fileId}:${exp}`).digest('base64url').slice(0, 32);
+const driveFileId = url => /\/file\/d\/([A-Za-z0-9_-]{10,80})/.exec(String(url || ''))?.[1] || '';
+function reviewOf(r) {
+  const v = r?.tenantReview;
+  if (!v) return null;
+  // Rounded to the hour, so the links stay the same over the page's quiet refreshes (every ~10 s) and the pictures don't reload
+  const exp = (Math.floor(Date.now() / 3600e3) + REVIEW_FILE_HOURS + 1) * 3600e3;
+  const photos = (Array.isArray(v.photos) ? v.photos : []).map(f => ({ name: String(f?.name || 'Photo'), id: driveFileId(f?.url) })).filter(f => f.id)
+    .map(f => ({ name: f.name, url: `/api/file?k=review&id=${encodeURIComponent(r.id)}&f=${encodeURIComponent(f.id)}&e=${exp}&s=${signReviewFile(r.id, f.id, exp)}` }));
+  return { stars: Number(v.stars) || 0, comment: String(v.comment || ''), photos, at: String(r.tenantReviewAt || '') };
+}
+const signReview = (reqId, month) => createHmac('sha256', process.env.TENANT_SESSION_SECRET || '').update(`cleaning-review:${reqId}:${month}`).digest('base64url').slice(0, 32);
+// The month this server gave out for this request's photos, or '' when it was not signed by it
+function reviewMonth(r, body) {
+  const month = String(body.month || ''), sig = Buffer.from(String(body.sig || ''));
+  if (!MONTH_OK.test(month)) return '';
+  const want = Buffer.from(signReview(r.id, month));
+  return sig.length === want.length && timingSafeEqual(sig, want) ? month : '';
+}
+async function reviewFolder(tok, r, month, create) {
+  const kind = await folder(tok, driveRoot(), 'Cleaning Reviews', create); if (!kind) return '';
+  const m = await folder(tok, kind, month, create); if (!m) return '';
+  const tag = `(${r.id.slice(-5)})`;
+  const hit = (await listFolder(tok, m)).find(f => String(f.name || '').endsWith(tag));
+  if (hit || !create) return hit?.id || '';
+  const unit = String(r.unitCode || '').replace(/[\/'"]/g, ' ').trim().slice(0, 40);
+  return folder(tok, m, `Cleaning review ${unit} ${r.date || ''} ${tag}`.replace(/\s+/g, ' '));
+}
+// Opens a Drive upload for one review photo. Sending back the month / sig it gave adds to the same folder.
+export async function cleaningReviewPhoto(b, body, origin) {
+  const c = await ctx(b), r = c.cur;
+  if (!canReview(r)) throw new HttpError(400, 'There is no cleaning to review right now.');
+  const mime = String(body.mimeType || ''), size = Number(body.size);
+  if (!/^image\/[a-z0-9.+-]+$/i.test(mime)) throw new HttpError(400, 'Photos only, please.');
+  if (!(size > 0) || size > REVIEW_PHOTO_BYTES) throw new HttpError(400, 'That photo is too big (10 MB at most).');
+  const old = reviewMonth(r, body), month = old || monthFolder();
+  const tok = await driveToken(), folderId = await reviewFolder(tok, r, month, true);
+  if (old && (await listFolder(tok, folderId)).length >= MAX_REVIEW_PHOTOS) throw new HttpError(400, `Up to ${MAX_REVIEW_PHOTOS} photos.`);
+  const s = await dg(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id`, tok, { method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size), ...(origin ? { Origin: origin } : {}) },
+    body: JSON.stringify({ name: String(body.name || 'photo.jpg').replace(/[\/]/g, '_').slice(-80), parents: [folderId], appProperties: { pms: 'cleaning-reviews' } }) });
+  return { uploadUrl: s.headers.get('location'), month, sig: signReview(r.id, month) };
+}
+export async function reviewCleaning(b, body) {
+  const c = await ctx(b), r = c.cur;
+  if (!canReview(r)) throw new HttpError(400, r?.tenantReview ? 'You have already reviewed this cleaning.' : 'There is no cleaning to review right now.');
+  const stars = Number(body.stars);
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) throw new HttpError(400, 'Please pick 1 to 5 stars.');
+  const comment = String(body.comment || '').replace(/\r\n?/g, '\n').trim().slice(0, 500);
+  // Photos: read from the Drive folder this server gave out, so nothing else can be attached
+  let photos = [], driveFolderId = '';
+  if (body.month) {
+    const month = reviewMonth(r, body);
+    const tok = month && await driveToken();
+    driveFolderId = month ? await reviewFolder(tok, r, month, false) : '';
+    const files = driveFolderId ? await listFolder(tok, driveFolderId) : [];
+    if (!files.length) throw new HttpError(400, 'Your photos did not arrive. Please add them again.');
+    photos = files.slice(0, MAX_REVIEW_PHOTOS).reverse().map(f => ({ name: String(f.name).slice(-80), url: `https://drive.google.com/file/d/${f.id}/view` }));
+  }
+  const t = await getDocTimed(c.k, `cleaningRequests/${r.id}`);
+  if (t?.data?.tenantReview) throw new HttpError(409, 'You have already reviewed this cleaning.');
+  const low = stars <= 2, starText = `${stars} star${stars === 1 ? '' : 's'}`;
+  const extra = [comment ? `"${comment.slice(0, 200)}"` : '', photos.length ? `${photos.length} photo${photos.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
+  await commit(c.k, [
+    { path: `cleaningRequests/${r.id}`, mask: true, updateTime: t.updateTime, now: ['tenantReviewAt'],
+      data: { tenantReview: { stars, comment, photos, driveFolderId, ...(driveFolderId ? { driveFolderUrl: `https://drive.google.com/drive/folders/${driveFolderId}` } : {}) } } },
+    note('operations', null, `${low ? 'Low rating' : 'Cleaning review'} (${starText}): ${r.unitCode || 'a unit'}`,
+      `${r.tenantName || 'The tenant'} rated the cleaning on ${dayText(r.date)} (${r.slotLabel})${r.assignedName ? ' by ' + r.assignedName : ''} ${starText}${extra ? ': ' + extra : '.'}`, r.id)]);
 }

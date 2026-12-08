@@ -158,11 +158,18 @@ Every confirmed booking (not Awaiting payment) gets a Cleaning tab on the portal
   on the duty calendar for that session plus or minus a number (nobody planned = no booking). Not set = Hard 2.
   One day differently: Housekeeping > Today > open a property. Waiting and accepted requests both count.
   Staff can still add or move a request into a full session after a warning.
+- Review (8 Dec 2026): once a cleaning is Done, the tenant rates it once on the portal: 1 to 5 stars, a comment (optional)
+  and up to 5 photos (optional). Final once sent. Operations get a notification ("Low rating" for 1 or 2 stars). The card
+  stays on the last cleaning until the tenant asks for another. Photos: Drive / Cleaning Reviews / <month> / "Cleaning review
+  <unit> <date> (<last 5 of request id>)". PMS: Housekeeping > Requests shows the stars in the list and the full
+  review (comment, photo links) when a request is opened.
 
 ### Data
 - PMS `hkCapacity/{propertyId}` { mode, hard, offset, days { date: { mode, hard, offset } } }: new rules, Draft 1.36.
 - PMS `tenantCleaning/{bookingId}` { lastRequestId, bookingNo }: written by this portal's server only (no rules needed).
 - Requests are normal `cleaningRequests` with `source: 'portal'`, `linkId: 'bk_<bookingId>'`.
+- Review on the request: `tenantReview` { stars, comment, photos [{ name, url }], driveFolderId, driveFolderUrl } and
+  `tenantReviewAt`, written by this portal's server only. No rules change: staff can only update open requests, never done ones.
 
 ### Needed before it works online
 - Publish PMS rules Draft 1.36 (firebase/firestore.rules).
