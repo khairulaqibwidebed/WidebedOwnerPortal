@@ -10,6 +10,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { HttpError, caller, ownerOf, driveToken, fileMeta, payslipFolder, dg, DRIVE_API, fail, pms, getDoc } from './_lib.js';
 import { load, ticketOf, statementOf } from './_data.js';
 import { folderIdOf, signFile } from './_bills.js';
+import { signReviewFile } from './_cleaning.js';
 
 export const config = { maxDuration: 60 };
 
@@ -51,12 +52,20 @@ function sendPhoto(res, t) {
   res.end(t.buf);
 }
 
-// A tenant's utility bill file: signed link still valid, file inside the bill's folder, then streamed like the others
-async function billFile(req, res, u, billId, file) {
+// A tenant's file (utility bill attachment, or a photo of their own cleaning review): signed link still valid, file inside the
+// bill's / review's folder, then streamed like the others. 8 Dec 2026: k=review (api/_cleaning.js reviewOf).
+const TENANT_KINDS = {
+  bill: { sign: signFile, ended: 'This link has ended. Open the bill again.',
+    folder: async id => { const bill = await getDoc(pms(), `utilityBills/${id}`); return folderIdOf(bill?.driveFolder || bill?.invoiceLink); } },
+  review: { sign: signReviewFile, ended: 'This link has ended. Open the Cleaning page again.',
+    folder: async id => String((await getDoc(pms(), `cleaningRequests/${id}`))?.tenantReview?.driveFolderId || '') }
+};
+async function billFile(req, res, u, billId, file, kind = 'bill') {
+  const K = TENANT_KINDS[kind];
   const exp = Number(u.searchParams.get('e')), sig = String(u.searchParams.get('s') || '');
-  const want = Buffer.from(signFile(billId, file, exp)), got = Buffer.from(sig);
-  if (!/^[A-Za-z0-9_-]{1,120}$/.test(billId) || !(exp > Date.now()) || want.length !== got.length || !timingSafeEqual(want, got)) throw new HttpError(403, 'This link has ended. Open the bill again.');
-  const bill = await getDoc(pms(), `utilityBills/${billId}`), folder = folderIdOf(bill?.driveFolder || bill?.invoiceLink);
+  const want = Buffer.from(K.sign(billId, file, exp)), got = Buffer.from(sig);
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(billId) || !(exp > Date.now()) || want.length !== got.length || !timingSafeEqual(want, got)) throw new HttpError(403, K.ended);
+  const folder = await K.folder(billId);
   // Pictures (7 Dec 2026): &w=600 (the squares on the bill page) or 1600 (the viewer) come as Drive's resized WebP copy, kept
   // here 10 minutes like building photos; &dl=1 (Download) always sends the original file
   const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : 0, small = w && !u.searchParams.has('dl') && !req.headers.range;
@@ -87,7 +96,7 @@ export default async function handler(req, res) {
     const kind = u.searchParams.get('k'), id = u.searchParams.get('id') || '', f = u.searchParams.get('f') || '';
     const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : PHOTO_WIDTH;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(f)) throw new HttpError(400, 'Bad request.');
-    if (kind === 'bill') return await billFile(req, res, u, id, f);
+    if (kind === 'bill' || kind === 'review') return await billFile(req, res, u, id, f, kind);
     const user = await caller(req, u.searchParams.get('t') || '');
     const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     const { rows } = await load(owner);
