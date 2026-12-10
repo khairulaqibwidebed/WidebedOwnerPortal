@@ -64,9 +64,10 @@ async function guideFile(req, res, u, file) {
   if (meta.appProperties?.pms !== 'check-in') throw new HttpError(404, 'Not found.');
   const size = Number(meta.size) || 0, video = /^video\//.test(meta.mimeType || '');
   const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : 0;
-  if (w && !video) {
+  if (w) {
     const t = await resized(tok, file, meta.thumbnailLink, w, meta.parents, true);
     if (t) return sendPhoto(res, t);
+    if (video) throw new HttpError(404, 'No picture for this video yet.');
   }
   let range = String(req.headers.range || '');
   const m = /^bytes=(\d+)-(\d*)$/.exec(range);
