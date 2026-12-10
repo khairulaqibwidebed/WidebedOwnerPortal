@@ -99,7 +99,7 @@ The site is now called PMS-Assist. Tenants sign in on their own page, `/t/login`
 - **My account** (`/t/account`, the round letter at the top right): booking no., status, dates, length of stay, unit, address,
   deposits, the date sign-in ends, Help and Sign out. Only the tenant's first name is sent, so no email or phone is shown.
 - Bills and Report a problem come in later stages.
-- Sign-in opens 1 day before check-in and closes N days after check-out (Booking settings > Tenant portal in the PMS, 30 to start).
+- Sign-in opens M days before check-in (7 to start, same PMS setting) and closes N days after check-out (Booking settings > Tenant portal in the PMS, 30 to start).
   A cancelled booking, a reset password or the end of that window signs them out on the next page open.
 - 5 wrong tries for one booking no. (or 20 from one internet address) in 15 minutes locks sign-in for 15 minutes.
 
@@ -139,7 +139,7 @@ Answers:
 - `404 { code: "not_found" }`: no live booking with that no. (cancelled, or not in Portfolio > Bookings).
 - `409` without a code: two live bookings share that booking no.; staff must fix it in the PMS.
 - `401`: wrong automation key.
-Call it about 1 day before check-in (the day sign-in opens). The password is never stored anywhere readable, so keep it only
+Call it any time from the day sign-in opens. The password is never stored anywhere readable, so keep it only
 long enough to send the email.
 
 ## Tenant portal Stage 2: Cleaning (2 Dec 2026)
