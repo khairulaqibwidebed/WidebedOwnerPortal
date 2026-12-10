@@ -50,6 +50,7 @@ import { day, nightsOf } from './_data.js';
 import { cleaningInfo, requestCleaning, changeCleaning, cancelCleaning, cleaningSlip, cleaningPaid, cleaningCash, cleaningReviewPhoto, reviewCleaning } from './_cleaning.js';
 import { issuesInfo, raiseIssue, issuePhoto, issueChat, issueSend, issuePic } from './_issues.js';
 import { billsInfo, billSlip, billPaid, billDetail } from './_bills.js';
+import { checkInInfo } from './_checkin.js';
 
 const scrypt = promisify(scryptCb);
 const DEFAULT_DAYS_AFTER = 30, DEFAULT_DAYS_BEFORE = 7, MAX_DAYS_AFTER = 365, MAX_DAYS_BEFORE = 60;
@@ -314,6 +315,7 @@ export default async function handler(req, res) {
       case 'issueRaise': { const { b } = await tenantOf(req); await raiseIssue(b, body); return send(res, 200, await issuesInfo(b)); }
 
       // Utility bills (7 Dec 2026): bills Operations save in the PMS; paid by QR or bank transfer with a receipt (api/_bills.js)
+      case 'checkIn': { const { b } = await tenantOf(req); return send(res, 200, await checkInInfo(b)); }
       case 'bills': { const { b } = await tenantOf(req); return send(res, 200, await billsInfo(b)); }
       case 'bill': { const { b } = await tenantOf(req); return send(res, 200, await billDetail(b, body)); }
       case 'billSlip': { const { b } = await tenantOf(req); return send(res, 200, await billSlip(b, body, String(req.headers.origin || ''))); }
