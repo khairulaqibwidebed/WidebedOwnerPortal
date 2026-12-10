@@ -27,11 +27,11 @@
 // Where things are kept (the PORTAL Firestore; its rules refuse every browser request, so only this server reads them):
 //   tenantPasswords/{bookingId}  { hash, v, issuedAt, issuedBy, via, bookingNo }   hash = scrypt with its own salt; v goes up on
 //                                every reset, and a session made with an older v stops working (old phones are logged out)
-//   tenantSettings/main          { daysAfter, updatedAt, updatedBy }
+//   tenantSettings/main          { daysAfter, daysBefore, updatedAt, updatedBy }
 //   loginGuard/t_<hash of booking no.> and loginGuard/i_<hash of address>   wrong-password counts (shared address count with owners)
 // The password itself is never stored or logged. The PMS is read with PMS_ADMIN_JSON; the PMS is only written by Cleaning and Issues.
 //
-// Who can sign in: the booking exists, is not cancelled, has a password, and today (Malaysia) is from 1 day before check-in to
+// Who can sign in: the booking exists, is not cancelled, has a password, and today (Malaysia) is from <daysBefore> days before check-in to
 // <daysAfter> days after check-out (the check-out after an early termination). Checked again on EVERY request.
 // The session lasts until that window ends.
 //
@@ -50,9 +50,10 @@ import { day, nightsOf } from './_data.js';
 import { cleaningInfo, requestCleaning, changeCleaning, cancelCleaning, cleaningSlip, cleaningPaid, cleaningCash, cleaningReviewPhoto, reviewCleaning } from './_cleaning.js';
 import { issuesInfo, raiseIssue, issuePhoto, issueChat, issueSend, issuePic } from './_issues.js';
 import { billsInfo, billSlip, billPaid, billDetail } from './_bills.js';
+import { checkInInfo } from './_checkin.js';
 
 const scrypt = promisify(scryptCb);
-const DEFAULT_DAYS_AFTER = 30, DAYS_BEFORE = 1, MAX_DAYS_AFTER = 365;
+const DEFAULT_DAYS_AFTER = 30, DEFAULT_DAYS_BEFORE = 7, MAX_DAYS_AFTER = 365, MAX_DAYS_BEFORE = 60;
 const MAX_NO = 5, MAX_IP = 20, WINDOW_MS = 15 * 60e3, LOCK_MS = 15 * 60e3;
 
 // ---------- small helpers ----------
@@ -98,17 +99,19 @@ async function settings() {
   if (setCache.v && Date.now() - setCache.at < 60000) return setCache.v;
   const d = await getDoc(portal(), 'tenantSettings/main');
   const n = Number(d?.daysAfter);
-  const v = { daysAfter: Number.isInteger(n) && n >= 0 && n <= MAX_DAYS_AFTER ? n : DEFAULT_DAYS_AFTER };
+  const m = d?.daysBefore == null ? NaN : Number(d.daysBefore);
+  const v = { daysAfter: Number.isInteger(n) && n >= 0 && n <= MAX_DAYS_AFTER ? n : DEFAULT_DAYS_AFTER,
+    daysBefore: Number.isInteger(m) && m >= 0 && m <= MAX_DAYS_BEFORE ? m : DEFAULT_DAYS_BEFORE };
   setCache = { at: Date.now(), v };
   return v;
 }
 
 // ---------- bookings ----------
-// The days a booking can sign in: 1 day before check-in to daysAfter days after check-out (both days included, Malaysia time)
-export function windowOf(b, daysAfter) {
+// The days a booking can sign in: daysBefore days before check-in to daysAfter days after check-out (both days included, Malaysia time)
+export function windowOf(b, daysAfter, daysBefore = DEFAULT_DAYS_BEFORE) {
   const a = day(b.arrival), d = day(b.departure);
   if (!isDay(a) || !isDay(d)) return null;
-  return { from: addDays(a, -DAYS_BEFORE), until: addDays(d, daysAfter) };
+  return { from: addDays(a, -daysBefore), until: addDays(d, daysAfter) };
 }
 // The live (not cancelled) booking with this booking no., or null. Two live bookings with one no. -> refused.
 async function bookingByNo(no) {
@@ -126,9 +129,9 @@ async function bookingById(id) {
 // Throws when the booking can't be used right now; returns the window
 function openFor(b, set, today = myDay()) {
   if (!b || cancelled(b)) throw new TenantError(403, 'This booking is not active. Please contact Widebed.', { code: 'inactive' });
-  const w = windowOf(b, set.daysAfter);
+  const w = windowOf(b, set.daysAfter, set.daysBefore);
   if (!w) throw new TenantError(403, 'This booking has no dates yet. Please contact Widebed.', { code: 'inactive' });
-  if (today < w.from) throw new TenantError(403, `Your login opens on ${dmy(w.from)}, one day before check-in.`, { code: 'early', from: w.from });
+  if (today < w.from) throw new TenantError(403, `Your login opens on ${dmy(w.from)}.`, { code: 'early', from: w.from });
   if (today > w.until) throw new TenantError(403, 'Your access to this booking has ended. Please contact Widebed if you need anything.', { code: 'ended' });
   return w;
 }
@@ -312,6 +315,7 @@ export default async function handler(req, res) {
       case 'issueRaise': { const { b } = await tenantOf(req); await raiseIssue(b, body); return send(res, 200, await issuesInfo(b)); }
 
       // Utility bills (7 Dec 2026): bills Operations save in the PMS; paid by QR or bank transfer with a receipt (api/_bills.js)
+      case 'checkIn': { const { b } = await tenantOf(req); return send(res, 200, await checkInInfo(b)); }
       case 'bills': { const { b } = await tenantOf(req); return send(res, 200, await billsInfo(b)); }
       case 'bill': { const { b } = await tenantOf(req); return send(res, 200, await billDetail(b, body)); }
       case 'billSlip': { const { b } = await tenantOf(req); return send(res, 200, await billSlip(b, body, String(req.headers.origin || ''))); }
@@ -325,7 +329,7 @@ export default async function handler(req, res) {
         const b = await bookingByNo(no);
         if (!b) throw new TenantError(404, 'No active booking with this booking no.', { code: 'not_found' });
         if (await getDoc(portal(), `tenantPasswords/${b.id}`)) throw new TenantError(409, 'A password was already issued for this booking. Staff can reset it on the booking in the PMS.', { code: 'already_issued' });
-        const w = windowOf(b, (await settings()).daysAfter);
+        const set = await settings(), w = windowOf(b, set.daysAfter, set.daysBefore);
         if (!w) throw new TenantError(400, 'This booking has no dates.', { code: 'no_dates' });
         const password = await issueFor(b, 'Check-in email', 'automation');
         return send(res, 200, { bookingNo: b.bookingNo || no, password, link: linkOf(req, b.bookingNo || no), loginFrom: w.from, loginUntil: w.until });
@@ -335,7 +339,7 @@ export default async function handler(req, res) {
         const s = await staffOf(req), b = await bookingById(String(body.bookingId || ''));
         if (!b) throw new HttpError(404, 'Booking not found.');
         if (s.role !== 'director' && !['branchDirector', 'operations'].includes(s.role) && body.action === 'reset') throw new HttpError(403, 'Only Directors and Operations can reset tenant passwords.');
-        const set = await settings(), w = windowOf(b, set.daysAfter), ok = canReset(s, b), no = b.bookingNo || '';
+        const set = await settings(), w = windowOf(b, set.daysAfter, set.daysBefore), ok = canReset(s, b), no = b.bookingNo || '';
         if (body.action === 'status') {
           const pw = await getDoc(portal(), `tenantPasswords/${b.id}`);
           return send(res, 200, { issued: !!pw, issuedAt: pw?.issuedAt || '', issuedBy: pw?.issuedBy || '', via: pw?.via || '', loginFrom: w?.from || '', loginUntil: w?.until || '',
@@ -352,13 +356,16 @@ export default async function handler(req, res) {
 
       case 'settings': case 'saveSettings': {
         const s = await staffOf(req), edit = canSettings(s);
-        if (body.action === 'settings') return send(res, 200, { daysAfter: (await settings()).daysAfter, canEdit: edit });
+        if (body.action === 'settings') return send(res, 200, { ...(await settings()), canEdit: edit });
         if (!edit) throw new HttpError(403, 'Only Directors (or staff given Tenant portal settings) can change this.');
         const n = Number(body.daysAfter);
         if (!Number.isInteger(n) || n < 0 || n > MAX_DAYS_AFTER) throw new HttpError(400, `Days after check-out must be a whole number from 0 to ${MAX_DAYS_AFTER}.`);
-        await setDoc(portal(), 'tenantSettings/main', { daysAfter: n, updatedAt: new Date().toISOString(), updatedBy: s.name });
+        // An older PMS page sends daysAfter only: keep the saved daysBefore
+        const m = body.daysBefore == null ? (await settings()).daysBefore : Number(body.daysBefore);
+        if (!Number.isInteger(m) || m < 0 || m > MAX_DAYS_BEFORE) throw new HttpError(400, `Days before check-in must be a whole number from 0 to ${MAX_DAYS_BEFORE}.`);
+        await setDoc(portal(), 'tenantSettings/main', { daysAfter: n, daysBefore: m, updatedAt: new Date().toISOString(), updatedBy: s.name });
         setCache = { at: 0, v: null };
-        return send(res, 200, { daysAfter: n });
+        return send(res, 200, { daysAfter: n, daysBefore: m });
       }
       default: throw new HttpError(400, 'Unknown request.');
     }

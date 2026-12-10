@@ -41,6 +41,7 @@
           </section>
 
           <div class="tiles wide">
+            <router-link to="/t/checkin" class="card tile"><span class="bubble" v-html="icon('key')"></span><b>How to check in</b><span class="soft small">Get in on arrival day</span></router-link>
             <router-link to="/t/cleaning" class="card tile"><span class="bubble" v-html="icon('broom')"></span><b>Book a cleaning</b><span class="soft small">Pick a day and time</span></router-link>
             <router-link to="/t/bills" class="card tile"><span class="bubble amber" v-html="icon('doc')"></span><b>Bills</b><span class="soft small">Utility bills and payments</span></router-link>
             <router-link to="/t/account" class="card tile"><span class="bubble green" v-html="icon('user')"></span><b>My account</b><span class="soft small">Booking, unit and deposit</span></router-link>

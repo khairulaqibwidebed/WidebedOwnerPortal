@@ -11,6 +11,7 @@ import { HttpError, caller, ownerOf, driveToken, fileMeta, payslipFolder, dg, DR
 import { load, ticketOf, statementOf } from './_data.js';
 import { folderIdOf, signFile } from './_bills.js';
 import { signReviewFile } from './_cleaning.js';
+import { signGuideFile } from './_checkin.js';
 
 export const config = { maxDuration: 60 };
 
@@ -50,6 +51,40 @@ function sendPhoto(res, t) {
   res.setHeader('Content-Length', t.buf.length);
   res.setHeader('Cache-Control', 'private, max-age=3600');
   res.end(t.buf);
+}
+
+// A check-in guide photo or video (10 Dec 2026): signed link still valid and the file was uploaded by the PMS as a guide file.
+// Videos go out in pieces of 3 MB at most (the player asks for the next one), so one reply never runs long.
+async function guideFile(req, res, u, file) {
+  const exp = Number(u.searchParams.get('e')), sig = String(u.searchParams.get('s') || '');
+  const want = Buffer.from(signGuideFile(file, exp)), got = Buffer.from(sig);
+  if (!(exp > Date.now()) || want.length !== got.length || !timingSafeEqual(want, got)) throw new HttpError(403, 'This link has ended. Open the check-in page again.');
+  const tok = await driveToken();
+  const meta = await (await dg(`${DRIVE_API}/files/${file}?fields=name,mimeType,size,parents,appProperties,thumbnailLink&supportsAllDrives=true`, tok)).json();
+  if (meta.appProperties?.pms !== 'check-in') throw new HttpError(404, 'Not found.');
+  const size = Number(meta.size) || 0, video = /^video\//.test(meta.mimeType || '');
+  const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : 0;
+  if (w) {
+    const t = await resized(tok, file, meta.thumbnailLink, w, meta.parents, true);
+    if (t) return sendPhoto(res, t);
+    if (video) throw new HttpError(404, 'No picture for this video yet.');
+  }
+  let range = String(req.headers.range || '');
+  const m = /^bytes=(\d+)-(\d*)$/.exec(range);
+  if (video && size) {
+    const start = m ? Number(m[1]) : 0;
+    const end = Math.min(m && m[2] ? Number(m[2]) : size - 1, start + 3 * 1024 * 1024 - 1, size - 1);
+    range = `bytes=${start}-${end}`;
+  }
+  const r = await dg(`${DRIVE_API}/files/${file}?alt=media&supportsAllDrives=true`, tok, { headers: { 'Accept-Encoding': 'identity', ...(range ? { Range: range } : {}) } });
+  res.status(r.status);
+  res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'inline');
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('Accept-Ranges', 'bytes');
+  for (const h of ['content-length', 'content-range']) if (r.headers.get(h)) res.setHeader(h, r.headers.get(h));
+  for await (const chunk of r.body) res.write(chunk);
+  res.end();
 }
 
 // A tenant's file (utility bill attachment, or a photo of their own cleaning review): signed link still valid, file inside the
@@ -96,6 +131,7 @@ export default async function handler(req, res) {
     const kind = u.searchParams.get('k'), id = u.searchParams.get('id') || '', f = u.searchParams.get('f') || '';
     const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : PHOTO_WIDTH;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(f)) throw new HttpError(400, 'Bad request.');
+    if (kind === 'checkin') return await guideFile(req, res, u, f);
     if (kind === 'bill' || kind === 'review') return await billFile(req, res, u, id, f, kind);
     const user = await caller(req, u.searchParams.get('t') || '');
     const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
