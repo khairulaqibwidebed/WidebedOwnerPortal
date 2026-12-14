@@ -297,9 +297,24 @@ async function scriptDrive(url, key, who) {
   if (!j.ok || !j.token) throw new HttpError(500, `${who} Drive script: ${j.error || 'no token'}`);
   return { token: j.token, exp: Date.now() + (j.expiresIn || 2700) * 1000, root: j.rootFolderId || '' };
 }
+// The Accounting script's ROOT_FOLDER_ID holds both folders: the live site (branch main) uses the real one, every other
+// branch and localhost (vite.config.js sets 'local') the test one. Never guessed.
+let finSub = { of: '', id: '' };
+async function financeSub(tok, parent) {
+  const branch = process.env.VERCEL_GIT_COMMIT_REF;
+  if (!branch) throw new HttpError(500, 'Vercel did not say which branch this is. Turn on "Automatically expose System Environment Variables" for the project, then redeploy.');
+  if (!parent) throw new HttpError(500, "Accounting's Drive script has no ROOT_FOLDER_ID.");
+  const name = branch === 'main' ? 'Widebed PMS Files' : 'PMS Test', type = 'application/vnd.google-apps.folder';
+  const q = `'${qs(parent)}' in parents and name='${name}' and mimeType='${type}' and trashed=false`;
+  const found = (await (await dg(`${API}/files?q=${encodeURIComponent(q)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files?.[0];
+  if (found) return found.id;
+  return (await (await dg(`${API}/files?supportsAllDrives=true&fields=id`, tok, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, mimeType: type, parents: [parent] }) })).json()).id;
+}
 export async function driveToken(acct) {
   if (finance(acct)) {
     if (!fin.token || fin.exp <= Date.now() + 60000) fin = await scriptDrive(process.env.DRIVE_FINANCE_SCRIPT_URL, process.env.DRIVE_FINANCE_SCRIPT_KEY, 'Accounting');
+    if (finSub.of !== fin.root) finSub = { of: fin.root, id: await financeSub(fin.token, fin.root) };
     return fin.token;
   }
   if (drv.token && drv.exp > Date.now() + 60000) return drv.token;
@@ -313,7 +328,7 @@ export async function driveToken(acct) {
   return t;
 }
 export const driveRoot = acct => {
-  const root = finance(acct) ? fin.root : drv.root;
+  const root = finance(acct) ? finSub.id : drv.root;
   if (!root) throw new HttpError(500, finance(acct) ? "Accounting's Drive script has no ROOT_FOLDER_ID." : 'The uploads folder is not set up (DRIVE_ROOT_FOLDER_ID).');
   return root;
 };
