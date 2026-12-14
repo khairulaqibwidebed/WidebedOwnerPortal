@@ -25,7 +25,6 @@ function localApi() {
           if (value.startsWith('{')) { let d = depth(value); while (d > 0 && i + 1 < lines.length) { value += lines[++i].trim(); d = depth(value); } }
           process.env[m[1]] = value.replace(/^(['"])([\s\S]*)\1$/, '$2');
         }
-        process.env.VERCEL_GIT_COMMIT_REF ||= 'local';   // Accounting uploads from localhost go to the test folder
         // Names and lengths only, never the values
         const keys = ['PORTAL_FIREBASE_API_KEY', 'PORTAL_ADMIN_JSON', 'PMS_ADMIN_JSON', 'DRIVE_SCRIPT_URL', 'DRIVE_SCRIPT_KEY', 'DRIVE_FINANCE_SCRIPT_URL', 'DRIVE_FINANCE_SCRIPT_KEY', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'DRIVE_ROOT_FOLDER_ID', 'PMS_FIREBASE_API_KEY', 'TENANT_SESSION_SECRET', 'TENANT_AUTOMATION_KEY'];
         console.log('[api] ' + keys.map(k => `${k}: ${process.env[k] ? process.env[k].length + ' chars' : 'MISSING'}`).join(' | '));

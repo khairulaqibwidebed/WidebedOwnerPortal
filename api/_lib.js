@@ -297,24 +297,9 @@ async function scriptDrive(url, key, who) {
   if (!j.ok || !j.token) throw new HttpError(500, `${who} Drive script: ${j.error || 'no token'}`);
   return { token: j.token, exp: Date.now() + (j.expiresIn || 2700) * 1000, root: j.rootFolderId || '' };
 }
-// The Accounting script's ROOT_FOLDER_ID holds both folders: the live site (branch main) uses the real one, every other
-// branch and localhost (vite.config.js sets 'local') the test one. Never guessed.
-let finSub = { of: '', id: '' };
-async function financeSub(tok, parent) {
-  const branch = process.env.VERCEL_GIT_COMMIT_REF;
-  if (!branch) throw new HttpError(500, 'Vercel did not say which branch this is. Turn on "Automatically expose System Environment Variables" for the project, then redeploy.');
-  if (!parent) throw new HttpError(500, "Accounting's Drive script has no ROOT_FOLDER_ID.");
-  const name = branch === 'main' ? 'Widebed PMS Files' : 'PMS Test', type = 'application/vnd.google-apps.folder';
-  const q = `'${qs(parent)}' in parents and name='${name}' and mimeType='${type}' and trashed=false`;
-  const found = (await (await dg(`${API}/files?q=${encodeURIComponent(q)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files?.[0];
-  if (found) return found.id;
-  return (await (await dg(`${API}/files?supportsAllDrives=true&fields=id`, tok, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, mimeType: type, parents: [parent] }) })).json()).id;
-}
 export async function driveToken(acct) {
   if (finance(acct)) {
     if (!fin.token || fin.exp <= Date.now() + 60000) fin = await scriptDrive(process.env.DRIVE_FINANCE_SCRIPT_URL, process.env.DRIVE_FINANCE_SCRIPT_KEY, 'Accounting');
-    if (finSub.of !== fin.root) finSub = { of: fin.root, id: await financeSub(fin.token, fin.root) };
     return fin.token;
   }
   if (drv.token && drv.exp > Date.now() + 60000) return drv.token;
@@ -328,7 +313,7 @@ export async function driveToken(acct) {
   return t;
 }
 export const driveRoot = acct => {
-  const root = finance(acct) ? finSub.id : drv.root;
+  const root = finance(acct) ? fin.root : drv.root;
   if (!root) throw new HttpError(500, finance(acct) ? "Accounting's Drive script has no ROOT_FOLDER_ID." : 'The uploads folder is not set up (DRIVE_ROOT_FOLDER_ID).');
   return root;
 };
@@ -346,13 +331,23 @@ export async function listFolder(tok, folderId) {
 export async function fileMeta(tok, fileId) {
   return (await (await dg(`${API}/files/${fileId}?fields=id,name,mimeType,size,parents&supportsAllDrives=true`, tok)).json());
 }
+// A statement's pay slip folders: [{ tok, folder }]. With the Accounting Drive on, both it and the company Drive are read
+// (slips uploaded before the switch stay on the company Drive).
+export async function payslipFolders(s) {
+  const out = [];
+  for (const acct of finance('finance') ? ['finance', 'main'] : ['main']) {
+    const tok = await driveToken(acct), folder = await payslipFolder(tok, s.id, s.unitCode, s.month, acct);
+    if (folder) out.push({ tok, folder });
+  }
+  return out;
+}
 // The Owner Payments folder of one statement: "<unit> <month> (<last 5 of id>)" under Owner Payments/<month folder>. null if none.
-export async function payslipFolder(tok, statementId, unitCode, month) {
+export async function payslipFolder(tok, statementId, unitCode, month, acct = 'finance') {
   const tag = statementId.slice(-5), want = `${unitCode} ${month} (${tag})`;
   const hits = ((await (await dg(`${API}/files?q=${encodeURIComponent(`name contains '(${qs(tag)})' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id,name,parents)&corpora=allDrives&supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=50`, tok)).json()).files || [])
     .filter(f => f.name.replace(/\s+/g, ' ').trim() === want);
   if (!hits.length) return null;
-  const kind = (await (await dg(`${API}/files?q=${encodeURIComponent(`'${qs(driveRoot('finance'))}' in parents and name='Owner Payments' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files?.[0]?.id;
+  const kind = (await (await dg(`${API}/files?q=${encodeURIComponent(`'${qs(driveRoot(acct))}' in parents and name='Owner Payments' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files?.[0]?.id;
   if (!kind) return null;
   for (const h of hits) {
     let ids = h.parents || [];

@@ -13,7 +13,7 @@
 //   ticketFiles { id }      -> { files }                              photos and videos of one ticket
 // Everything is read from the PMS with the server's own key and cut down to this owner's units. Nothing is written to the PMS.
 import { randomUUID } from 'node:crypto';
-import { HttpError, caller, ownerOf, pms, portal, setDoc, query, getDoc, driveToken, listFolder, payslipFolder, lower, myDay, monthsBack, send, fail, cached } from './_lib.js';
+import { HttpError, caller, ownerOf, pms, portal, setDoc, query, getDoc, driveToken, listFolder, payslipFolders, lower, myDay, monthsBack, send, fail, cached } from './_lib.js';
 import { load, day, nightsOf, fileLines, ticketOf, statementOf } from './_data.js';
 
 // Terms of Use / Privacy Notice: bump this date when the text changes so everyone is asked to agree again (KEEP IN STEP with src/lib/legal.js)
@@ -169,8 +169,8 @@ export default async function handler(req, res) {
       }
       case 'slips': {
         const { s } = await statementOf(all, String(b.id || ''));
-        const tok = await driveToken('finance'), folder = await payslipFolder(tok, s.id, s.unitCode, s.month);
-        const files = folder ? (await listFolder(tok, folder)).filter(f => !f.mimeType.startsWith('application/vnd.google-apps')) : [];
+        const lists = await Promise.all((await payslipFolders(s)).map(x => listFolder(x.tok, x.folder)));
+        const files = lists.flat().filter(f => !f.mimeType.startsWith('application/vnd.google-apps'));
         return send(res, 200, { files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType })) });
       }
       case 'tickets': return send(res, 200, { tickets: await ticketsCache.get(keyOf(owner, rows), () => tickets(rows)) });
