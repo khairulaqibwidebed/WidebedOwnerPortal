@@ -118,7 +118,7 @@ export async function billSlip(b, body, origin) {
   if (Number(body.size) > 10 * 1024 * 1024) throw new HttpError(400, 'That file is too big (10 MB at most).');
   const again = PAY_ID.test(String(body.payId || '')) && MONTH_OK.test(String(body.month || '')) && String(body.sig || '') === signPay(b.id, body.payId, body.month, ids, method);
   const payId = again ? String(body.payId) : newId(), month = again ? String(body.month) : monthFolder();
-  const tok = await driveToken(), folderId = await payFolder(tok, payId, payLabel(b), month);
+  const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(b), month);
   const s = await dg(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id`, tok, { method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, ...(origin ? { Origin: origin } : {}) },
     body: JSON.stringify({ name: String(body.name || 'receipt').replace(/[\\/]/g, '_').slice(0, 120), parents: [folderId] }) });
@@ -137,7 +137,7 @@ export async function billPaid(b, body) {
   const payId = String(body.payId || ''), month = String(body.month || '');
   if (!METHODS[method] || !PAY_ID.test(payId) || !MONTH_OK.test(month) || String(body.sig || '') !== signPay(b.id, payId, month, ids, method)) throw new HttpError(400, 'Please upload your receipt.');
   const list = picked(c, ids);
-  const tok = await driveToken(), folderId = await payFolder(tok, payId, payLabel(b), month, false);
+  const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(b), month, false);
   const files = folderId ? ((await (await dg(`${DRIVE_API}/files?q=${encodeURIComponent(`'${folderId}' in parents and trashed=false`)}&fields=files(id)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files || []) : [];
   if (!files.length) throw new HttpError(400, 'Please upload your receipt.');
   const [prop, contact] = await Promise.all([b.propertyId ? getDoc(c.k, `properties/${b.propertyId}`) : null,

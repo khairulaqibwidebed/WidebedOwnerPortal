@@ -184,7 +184,7 @@ export async function folder(tok, parent, name, create = true) {
     body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parent] }) })).json()).id;
 }
 export async function payFolder(tok, payId, label, month, create = true) {
-  const kind = await folder(tok, driveRoot(), 'Offline Payments', create); if (!kind) return '';
+  const kind = await folder(tok, driveRoot('finance'), 'Offline Payments', create); if (!kind) return '';   // tok = driveToken('finance')
   const m = await folder(tok, kind, month, create); if (!m) return '';
   const tag = payId.slice(-5);
   const url = `${DRIVE_API}/files?q=${encodeURIComponent(`'${m}' in parents and name contains '(${tag})' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`;
@@ -307,7 +307,7 @@ export async function cleaningSlip(b, body, origin) {
   if (Number(body.size) > 10 * 1024 * 1024) throw new HttpError(400, 'That file is too big (10 MB at most).');
   const again = PAY_ID.test(String(body.payId || '')) && MONTH_OK.test(String(body.month || '')) && String(body.sig || '') === signPay(r.id, body.payId, body.month);
   const payId = again ? String(body.payId) : newId(), month = again ? String(body.month) : monthFolder();
-  const tok = await driveToken(), folderId = await payFolder(tok, payId, payLabel(r), month);
+  const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(r), month);
   const s = await dg(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id`, tok, { method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, ...(origin ? { Origin: origin } : {}) },
     body: JSON.stringify({ name: String(body.name || 'payment').replace(/[\\/]/g, '_').slice(0, 120), parents: [folderId] }) });
@@ -321,7 +321,7 @@ export async function cleaningPaid(b, body) {
   const method = ['qr', 'bank'].includes(String(body.method || '')) ? String(body.method) : r.payMethod;
   const payId = String(body.payId || ''), month = String(body.month || '');
   if (!PAY_ID.test(payId) || !MONTH_OK.test(month) || String(body.sig || '') !== signPay(r.id, payId, month)) throw new HttpError(400, 'Please upload the screenshot of your payment.');
-  const tok = await driveToken(), folderId = await payFolder(tok, payId, payLabel(r), month, false);
+  const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(r), month, false);
   const files = folderId ? ((await (await dg(`${DRIVE_API}/files?q=${encodeURIComponent(`'${folderId}' in parents and trashed=false`)}&fields=files(id)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files || []) : [];
   if (!files.length) throw new HttpError(400, 'Please upload the screenshot of your payment.');
   const [prop, t, pay] = await Promise.all([b.propertyId ? getDoc(c.k, `properties/${b.propertyId}`) : null, getDocTimed(c.k, `cleaningRequests/${r.id}`),

@@ -169,7 +169,7 @@ export default async function handler(req, res) {
       }
       case 'slips': {
         const { s } = await statementOf(all, String(b.id || ''));
-        const tok = await driveToken(), folder = await payslipFolder(tok, s.id, s.unitCode, s.month);
+        const tok = await driveToken('finance'), folder = await payslipFolder(tok, s.id, s.unitCode, s.month);
         const files = folder ? (await listFolder(tok, folder)).filter(f => !f.mimeType.startsWith('application/vnd.google-apps')) : [];
         return send(res, 200, { files: files.map(f => ({ id: f.id, name: f.name, mimeType: f.mimeType })) });
       }

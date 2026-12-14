@@ -136,7 +136,7 @@ export default async function handler(req, res) {
     const user = await caller(req, u.searchParams.get('t') || '');
     const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     const { rows } = await load(owner);
-    const tok = await driveToken();
+    const tok = await driveToken(kind === 'slip' ? 'finance' : 'main');   // pay slips are in the Accounting Drive
     let folder = '';
     if (kind === 'ticket') folder = (await ticketOf(rows, id)).driveFolderId || '';
     else if (kind === 'slip') { const { s } = await statementOf(rows, id); folder = (await payslipFolder(tok, s.id, s.unitCode, s.month)) || ''; }

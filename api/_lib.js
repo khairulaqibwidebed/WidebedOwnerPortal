@@ -283,17 +283,28 @@ async function findOwner(user) {
 
 // ---------- Google Drive (read only, same access the PMS uses) ----------
 const API = 'https://www.googleapis.com/drive/v3';
-let drv = { token: '', exp: 0, root: '' };
-export async function driveToken() {
+let drv = { token: '', exp: 0, root: '' }, fin = { token: '', exp: 0, root: '' };
+// 14 Dec 2026: tenant payment receipts (Offline Payments) and owners' pay slips (Owner Payments) are in the Accounting Drive
+// (DRIVE_FINANCE_SCRIPT_*) once it is set; until then, and for everything else, the company Drive. Pass 'finance' for those
+// two to driveToken and driveRoot. KEEP IN STEP with the PMS (api/drive.js).
+const finance = acct => acct === 'finance' && !!process.env.DRIVE_FINANCE_SCRIPT_URL;
+async function scriptDrive(url, key, who) {
+  let j;
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'token', key: key || '' }) });
+    j = await r.json();
+  } catch { throw new HttpError(502, `Could not reach the ${who} Drive script.`); }
+  if (!j.ok || !j.token) throw new HttpError(500, `${who} Drive script: ${j.error || 'no token'}`);
+  return { token: j.token, exp: Date.now() + (j.expiresIn || 2700) * 1000, root: j.rootFolderId || '' };
+}
+export async function driveToken(acct) {
+  if (finance(acct)) {
+    if (!fin.token || fin.exp <= Date.now() + 60000) fin = await scriptDrive(process.env.DRIVE_FINANCE_SCRIPT_URL, process.env.DRIVE_FINANCE_SCRIPT_KEY, 'Accounting');
+    return fin.token;
+  }
   if (drv.token && drv.exp > Date.now() + 60000) return drv.token;
   if (process.env.DRIVE_SCRIPT_URL) {
-    let j;
-    try {
-      const r = await fetch(process.env.DRIVE_SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'token', key: process.env.DRIVE_SCRIPT_KEY || '' }) });
-      j = await r.json();
-    } catch { throw new HttpError(502, 'Could not reach the company Drive script.'); }
-    if (!j.ok || !j.token) throw new HttpError(500, `Drive script: ${j.error || 'no token'}`);
-    drv = { token: j.token, exp: Date.now() + (j.expiresIn || 2700) * 1000, root: j.rootFolderId || '' };
+    drv = await scriptDrive(process.env.DRIVE_SCRIPT_URL, process.env.DRIVE_SCRIPT_KEY, 'company');
     return drv.token;
   }
   const key = serviceKey('GOOGLE_SERVICE_ACCOUNT_JSON');
@@ -301,7 +312,11 @@ export async function driveToken() {
   drv = { token: t, exp: Date.now() + 3000000, root: process.env.DRIVE_ROOT_FOLDER_ID || '' };
   return t;
 }
-export const driveRoot = () => { if (!drv.root) throw new HttpError(500, 'The uploads folder is not set up (DRIVE_ROOT_FOLDER_ID).'); return drv.root; };
+export const driveRoot = acct => {
+  const root = finance(acct) ? fin.root : drv.root;
+  if (!root) throw new HttpError(500, finance(acct) ? "Accounting's Drive script has no ROOT_FOLDER_ID." : 'The uploads folder is not set up (DRIVE_ROOT_FOLDER_ID).');
+  return root;
+};
 export async function dg(path, tok, opts = {}) {
   const r = await fetch(path, { ...opts, headers: { Authorization: `Bearer ${tok}`, ...(opts.headers || {}) } });
   if (!r.ok && r.status !== 206) throw new HttpError(502, `Drive refused this (${r.status}).`);
@@ -319,10 +334,10 @@ export async function fileMeta(tok, fileId) {
 // The Owner Payments folder of one statement: "<unit> <month> (<last 5 of id>)" under Owner Payments/<month folder>. null if none.
 export async function payslipFolder(tok, statementId, unitCode, month) {
   const tag = statementId.slice(-5), want = `${unitCode} ${month} (${tag})`;
-  const hits = ((await (await dg(`${API}/files?q=${encodeURIComponent(`name contains '(${qs(tag)})' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id,name,parents)&supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=50`, tok)).json()).files || [])
+  const hits = ((await (await dg(`${API}/files?q=${encodeURIComponent(`name contains '(${qs(tag)})' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id,name,parents)&corpora=allDrives&supportsAllDrives=true&includeItemsFromAllDrives=true&pageSize=50`, tok)).json()).files || [])
     .filter(f => f.name.replace(/\s+/g, ' ').trim() === want);
   if (!hits.length) return null;
-  const kind = (await (await dg(`${API}/files?q=${encodeURIComponent(`'${qs(driveRoot())}' in parents and name='Owner Payments' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files?.[0]?.id;
+  const kind = (await (await dg(`${API}/files?q=${encodeURIComponent(`'${qs(driveRoot('finance'))}' in parents and name='Owner Payments' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files?.[0]?.id;
   if (!kind) return null;
   for (const h of hits) {
     let ids = h.parents || [];
