@@ -43,6 +43,10 @@
 //   TENANT_STAFF_ORIGINS     optional: extra PMS addresses allowed to call the staff actions, comma separated
 //                            (widebed-pms.vercel.app, its Vercel previews and localhost are already allowed)
 //   TENANT_PORTAL_URL        optional: the site address put in the login link (default: the address the request came to)
+//   TENANT_PASSWORD_WEBHOOK_URL   optional: a Widebed Automation webhook URL. When set, a STAFF Make/Reset password (not the
+//                            automation's own `issue`, which already knows) best-effort notifies it with the booking no.,
+//                            tenant name/email, password, link and sign-in window, so an automation workflow can email the
+//                            tenant straight away. Never blocks or fails the staff action if the call errors or times out.
 import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { HttpError, pms, portal, getDoc, setDoc, deleteDoc, query, batchGet, lower, myDay, send, fail } from './_lib.js';
@@ -279,6 +283,30 @@ async function issueFor(b, by, via) {
     issuedBy: String(by || '').slice(0, 120), via, bookingNo: b.bookingNo || '' });
   return password;
 }
+// The tenant's name/email: tenants/{tenantId}/private/contact, or offlineBookings/{id}/private/contact for bookings
+// with no linked tenant (Willow imports). Same two places and the same fallback order as "My stay" (stay() above).
+async function contactOf(b) {
+  const paths = [...(b.tenantId ? [`tenants/${b.tenantId}/private/contact`] : []), `offlineBookings/${b.id}/private/contact`];
+  const d = await batchGet(pms(), paths);
+  const c = (b.tenantId && d[paths[0]]) || d[`offlineBookings/${b.id}/private/contact`] || {};
+  return { name: String(c.name || '').trim(), email: lower(c.email || '') };
+}
+// Best-effort: tell a Widebed Automation webhook a STAFF Make/Reset just happened, so it can email the tenant their
+// login straight away. Never throws — a staff password reset must never fail because the automation is slow or down.
+async function notifyAutomation(b, password, link, w) {
+  const url = process.env.TENANT_PASSWORD_WEBHOOK_URL;
+  if (!url) return;
+  try {
+    const { name, email } = await contactOf(b);
+    if (!email) return;
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookingNo: b.bookingNo || '', tenantName: name, tenantEmail: email, password, link, loginFrom: w?.from || '', loginUntil: w?.until || '' }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch { /* best-effort */ }
+}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -344,8 +372,9 @@ export default async function handler(req, res) {
         if (!no) throw new HttpError(400, 'This booking has no booking no.');
         const dup = await bookingByNo(normNo(no));   // two live bookings with this no. -> 409 from bookingByNo
         if (dup && dup.id !== b.id) throw new HttpError(409, 'Another live booking has the same booking no. Fix that first.');
-        const password = await issueFor(b, s.name, 'staff');
-        return send(res, 200, { bookingNo: no, password, link: linkOf(req, no), loginFrom: w?.from || '', loginUntil: w?.until || '' });
+        const password = await issueFor(b, s.name, 'staff'), link = linkOf(req, no);
+        await notifyAutomation(b, password, link, w);
+        return send(res, 200, { bookingNo: no, password, link, loginFrom: w?.from || '', loginUntil: w?.until || '' });
       }
 
       case 'settings': case 'saveSettings': {

@@ -114,6 +114,9 @@ The site is now called PMS-Assist. Tenants sign in on their own page, `/t/login`
 - Optional `TENANT_STAFF_ORIGINS`: the PMS address if it is NOT widebed-pms.vercel.app or one of its Vercel previews
   (for example a Hostinger domain), comma separated, like `https://pms.example.com`.
 - Optional `TENANT_PORTAL_URL`: the address put in login links (default: the address the request came to).
+- Optional `TENANT_PASSWORD_WEBHOOK_URL`: a Widebed Automation webhook URL. When set, a staff Make/Reset password
+  (only that — the check-in email's own `issue` call already knows) best-effort notifies it so an automation workflow
+  can email the tenant their login right away. See "Notifying an automation on staff Make/Reset" below.
 For `npm run dev`, the same names go in `.env.local`.
 
 ### PMS side (Build/app)
@@ -141,6 +144,18 @@ Answers:
 - `401`: wrong automation key.
 Call it about 1 day before check-in (the day sign-in opens). The password is never stored anywhere readable, so keep it only
 long enough to send the email.
+
+### Notifying an automation on staff Make/Reset
+Set `TENANT_PASSWORD_WEBHOOK_URL` to a Widebed Automation Webhook Trigger's URL and a staff "Make password" / "Reset
+password" click (Portfolio > Bookings > Tenant portal tab) POSTs there after the password is made:
+```
+{ "bookingNo": "DM-015", "tenantName": "...", "tenantEmail": "...", "password": "...", "link": "...", "loginFrom": "...", "loginUntil": "..." }
+```
+`tenantName`/`tenantEmail` come from `tenants/{id}/private/contact` (or `offlineBookings/{id}/private/contact` for a
+booking with no linked tenant); nothing is sent if there is no email on file. This call is best-effort and never blocks
+or fails the staff action — if the automation is slow, down, or the URL is unset, Make/Reset still works exactly as
+before. It never fires for the check-in email's own `issue` call, which already has everything it needs to email the
+tenant itself.
 
 ## Tenant portal Stage 2: Cleaning (2 Dec 2026)
 The old cleaning links (`/clean/<token>`, Housekeeping > Tenant links, PMS `api/cleaning.js`) are gone. Old requests stay.
