@@ -47,6 +47,10 @@
 //                            automation's own `issue`, which already knows) best-effort notifies it with the booking no.,
 //                            tenant name/email, password, link and sign-in window, so an automation workflow can email the
 //                            tenant straight away. Never blocks or fails the staff action if the call errors or times out.
+//   TENANT_PASSWORD_WEBHOOK_SECRET   needed only if that webhook step has "Requires a signature" on (the shipped one does):
+//                            its signing secret (whsec_..., available from the webhook step's details any time, not just
+//                            when first published). Without it every call is rejected 401 and nothing shows on the
+//                            workflow's Executions page.
 import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { HttpError, pms, portal, getDoc, setDoc, deleteDoc, query, batchGet, lower, myDay, send, fail } from './_lib.js';
@@ -299,12 +303,13 @@ async function notifyAutomation(b, password, link, w) {
   try {
     const { name, email } = await contactOf(b);
     if (!email) return;
-    await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookingNo: b.bookingNo || '', tenantName: name, tenantEmail: email, password, link, loginFrom: w?.from || '', loginUntil: w?.until || '' }),
-      signal: AbortSignal.timeout(8000),
-    });
+    const body = JSON.stringify({ bookingNo: b.bookingNo || '', tenantName: name, tenantEmail: email, password, link, loginFrom: w?.from || '', loginUntil: w?.until || '' });
+    const headers = { 'Content-Type': 'application/json' };
+    // The webhook step's own "Requires a signature" setting: its secret (whsec_..., from the step's details)
+    // goes in TENANT_PASSWORD_WEBHOOK_SECRET, or every call is rejected 401 with no run logged.
+    const secret = process.env.TENANT_PASSWORD_WEBHOOK_SECRET;
+    if (secret) headers['x-widebed-signature'] = createHmac('sha256', secret).update(body).digest('hex');
+    await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(8000) });
   } catch { /* best-effort */ }
 }
 
