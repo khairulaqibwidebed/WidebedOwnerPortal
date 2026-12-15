@@ -20,9 +20,18 @@
 //                                            Only once per booking: a booking that already has a password answers 409 (code
 //                                            'already_issued'), so a re-run never logs the tenant out. Staff use Reset after that.
 // Staff (PMS booking drawer and Booking settings; Authorization: Bearer <PMS Firebase ID token>, called from the PMS site):
-//   status { bookingId }   -> { issued, issuedAt, issuedBy, via, loginFrom, loginUntil, daysAfter, canReset, link }
+//   status { bookingId }   -> { issued, issuedAt, issuedBy, via, loginFrom, loginUntil, daysAfter, canReset, link,
+//                                loginEmailSent, loginEmailSentAt }   the last two read tenantPortalLoginSent(At), which the
+//                                automation writes on the PMS booking after it emails the login (true only for the booking's
+//                                CURRENT arrival date, so a changed check-in date shows "not sent" again)
 //   reset  { bookingId }   -> { bookingNo, password, link, loginFrom, loginUntil }   Directors, Branch Directors and Operations;
 //                                                                                    non-Directors only on their own properties
+//   sendLoginEmail { bookingId, password }   -> { sent, to }   same roles as reset. Re-sends the login the automation already
+//                                                               knows how to email, for a password already made this session
+//                                                               (the password is never stored, so the client sends back the
+//                                                               one it was just shown). Not best-effort: reports the real
+//                                                               error if the automation is unreachable, unconfigured, or the
+//                                                               tenant has no email on file.
 //   settings               -> { daysAfter, canEdit }
 //   saveSettings { daysAfter } -> { daysAfter }   Directors, or the 'Tenant portal settings' tick (tenantPortal.edit) in the PMS
 //
@@ -45,6 +54,14 @@
 //   TENANT_STAFF_ORIGINS     optional: extra PMS addresses allowed to call the staff actions, comma separated
 //                            (widebed-pms.vercel.app, its Vercel previews and localhost are already allowed)
 //   TENANT_PORTAL_URL        optional: the site address put in the login link (default: the address the request came to)
+//   TENANT_PASSWORD_WEBHOOK_URL   optional: a Widebed Automation webhook URL. When set, a STAFF Make/Reset password (not the
+//                            automation's own `issue`, which already knows) best-effort notifies it with the booking no.,
+//                            tenant name/email, password, link and sign-in window, so an automation workflow can email the
+//                            tenant straight away. Never blocks or fails the staff action if the call errors or times out.
+//   TENANT_PASSWORD_WEBHOOK_SECRET   needed only if that webhook step has "Requires a signature" on (the shipped one does):
+//                            its signing secret (whsec_..., available from the webhook step's details any time, not just
+//                            when first published). Without it every call is rejected 401 and nothing shows on the
+//                            workflow's Executions page.
 import { createHash, createHmac, randomBytes, randomInt, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { HttpError, pms, portal, getDoc, setDoc, deleteDoc, query, batchGet, lower, myDay, send, fail } from './_lib.js';
@@ -284,6 +301,38 @@ async function issueFor(b, by, via) {
     issuedBy: String(by || '').slice(0, 120), via, bookingNo: b.bookingNo || '' });
   return password;
 }
+// The tenant's name/email: tenants/{tenantId}/private/contact, or offlineBookings/{id}/private/contact for bookings
+// with no linked tenant (Willow imports). Same two places and the same fallback order as "My stay" (stay() above).
+async function contactOf(b) {
+  const paths = [...(b.tenantId ? [`tenants/${b.tenantId}/private/contact`] : []), `offlineBookings/${b.id}/private/contact`];
+  const d = await batchGet(pms(), paths);
+  const c = (b.tenantId && d[paths[0]]) || d[`offlineBookings/${b.id}/private/contact`] || {};
+  return { name: String(c.name || '').trim(), email: lower(c.email || '') };
+}
+// Posts the login to the automation webhook. Throws a clear TenantError on anything that stops it, for callers (the
+// staff "Send email?" button) that need to show the real success or failure, not swallow it.
+async function sendLoginEmailNow(b, password, link, w) {
+  const url = process.env.TENANT_PASSWORD_WEBHOOK_URL;
+  if (!url) throw new TenantError(400, 'No automation webhook is set up yet.', { code: 'not_configured' });
+  const { name, email } = await contactOf(b);
+  if (!email) throw new TenantError(400, 'No email on file for this tenant.', { code: 'no_email' });
+  const payload = JSON.stringify({ bookingNo: b.bookingNo || '', tenantName: name, tenantEmail: email, password, link, loginFrom: w?.from || '', loginUntil: w?.until || '' });
+  const headers = { 'Content-Type': 'application/json' };
+  // The webhook step's own "Requires a signature" setting: its secret (whsec_..., from the step's details)
+  // goes in TENANT_PASSWORD_WEBHOOK_SECRET, or every call is rejected 401 with no run logged.
+  const secret = process.env.TENANT_PASSWORD_WEBHOOK_SECRET;
+  if (secret) headers['x-widebed-signature'] = createHmac('sha256', secret).update(payload).digest('hex');
+  let r;
+  try { r = await fetch(url, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(8000) }); }
+  catch { throw new TenantError(502, 'Could not reach the automation. Try again in a moment.', { code: 'unreachable' }); }
+  if (!r.ok) throw new TenantError(502, 'The automation did not accept this — check its Executions page.', { code: 'rejected' });
+  return email;
+}
+// Best-effort: tell a Widebed Automation webhook a STAFF Make/Reset just happened, so it can email the tenant their
+// login straight away. Never throws — a staff password reset must never fail because the automation is slow or down.
+async function notifyAutomation(b, password, link, w) {
+  try { await sendLoginEmailNow(b, password, link, w); } catch { /* best-effort */ }
+}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -348,16 +397,35 @@ export default async function handler(req, res) {
         const set = await settings(), w = windowOf(b, set.daysAfter, set.daysBefore), ok = canReset(s, b), no = b.bookingNo || '';
         if (body.action === 'status') {
           const pw = await getDoc(portal(), `tenantPasswords/${b.id}`);
+          // True only for the booking's CURRENT arrival date — the automation writes this field each time it sends, so a
+          // changed check-in date (or a booking that has never had the email) shows as not sent again.
+          const sentForArrival = !!b.tenantPortalLoginSent && b.tenantPortalLoginSent === day(b.arrival);
           return send(res, 200, { issued: !!pw, issuedAt: pw?.issuedAt || '', issuedBy: pw?.issuedBy || '', via: pw?.via || '', loginFrom: w?.from || '', loginUntil: w?.until || '',
-            daysAfter: set.daysAfter, canReset: ok, link: no ? linkOf(req, no) : '' });
+            daysAfter: set.daysAfter, canReset: ok, link: no ? linkOf(req, no) : '',
+            loginEmailSent: sentForArrival, loginEmailSentAt: sentForArrival ? (b.tenantPortalLoginSentAt || '') : '' });
         }
         if (!ok) throw new HttpError(403, 'You can reset tenant passwords only for your own properties.');
         if (cancelled(b)) throw new HttpError(400, 'This booking is cancelled.');
         if (!no) throw new HttpError(400, 'This booking has no booking no.');
         const dup = await bookingByNo(normNo(no));   // two live bookings with this no. -> 409 from bookingByNo
         if (dup && dup.id !== b.id) throw new HttpError(409, 'Another live booking has the same booking no. Fix that first.');
-        const password = await issueFor(b, s.name, 'staff');
-        return send(res, 200, { bookingNo: no, password, link: linkOf(req, no), loginFrom: w?.from || '', loginUntil: w?.until || '' });
+        const password = await issueFor(b, s.name, 'staff'), link = linkOf(req, no);
+        await notifyAutomation(b, password, link, w);
+        return send(res, 200, { bookingNo: no, password, link, loginFrom: w?.from || '', loginUntil: w?.until || '' });
+      }
+
+      case 'sendLoginEmail': {
+        const s = await staffOf(req), b = await bookingById(String(body.bookingId || ''));
+        if (!b) throw new HttpError(404, 'Booking not found.');
+        if (!canReset(s, b)) throw new HttpError(403, 'You can email tenant portal logins only for your own properties.');
+        if (cancelled(b)) throw new HttpError(400, 'This booking is cancelled.');
+        const password = String(body.password || '');
+        if (!password) throw new HttpError(400, 'No password to send.');
+        const pwDoc = await getDoc(portal(), `tenantPasswords/${b.id}`);
+        if (!pwDoc || !(await checkPassword(password, pwDoc.hash))) throw new HttpError(400, 'That password is no longer current. Make or reset it again first.');
+        const set = await settings(), w = windowOf(b, set.daysAfter);
+        const email = await sendLoginEmailNow(b, password, linkOf(req, b.bookingNo || ''), w);
+        return send(res, 200, { sent: true, to: email });
       }
 
       case 'settings': case 'saveSettings': {
