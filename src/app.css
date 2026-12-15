@@ -251,7 +251,8 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .topbar .tb-title { font-weight: 800; font-size: 17px; letter-spacing: -0.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar .tb-back { width: 40px; height: 40px; border-radius: 13px; border: 0; background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
 .topbar .tb-right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
-.icon-link { position: relative; width: 40px; height: 40px; border-radius: 14px; background: #fff; color: var(--ink); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--line); }
+.icon-link { border: 0; padding: 0; cursor: pointer; position: relative; width: 40px; height: 40px; border-radius: 14px; background: #fff; color: var(--ink); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--line); }
+.icon-link > span:not(.dot) { display: flex; }   /* else the icon sits on a text line, a few px above the middle */
 .icon-link .dot { position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border-radius: 50%; background: var(--brand); border: 2px solid #fff; }
 .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--tint); color: var(--accent-ink); display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; flex: none; }
 .page { width: 100%; max-width: 1180px; margin: 0 auto; padding: 16px 20px calc(96px + env(safe-area-inset-bottom)); }
@@ -465,7 +466,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: inset 0 0
 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transform: scale(1.03); transition: opacity .45s var(--ease), transform .45s var(--ease); }
 .photo img.in { opacity: 1; transform: none; }
 .photo img.now { transition: none; }
-.photo.tinted { background-image: none; transition: background-color .3s; }
+.photo.pending { background: var(--line-2); }   /* a photo is on its way: a card shade, a little darker for contrast */
 .photo .tag { position: absolute; left: 12px; top: 12px; background: #fff; box-shadow: 0 2px 8px #0002; }
 .photo .none { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--accent); text-align: center; font-weight: 700; font-size: 14px; }
 .photo .none span { color: var(--mute); font-weight: 500; font-size: 12.5px; }

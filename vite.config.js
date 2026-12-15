@@ -26,7 +26,7 @@ function localApi() {
           process.env[m[1]] = value.replace(/^(['"])([\s\S]*)\1$/, '$2');
         }
         // Names and lengths only, never the values
-        const keys = ['PORTAL_FIREBASE_API_KEY', 'PORTAL_ADMIN_JSON', 'PMS_ADMIN_JSON', 'DRIVE_SCRIPT_URL', 'DRIVE_SCRIPT_KEY', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'DRIVE_ROOT_FOLDER_ID', 'PMS_FIREBASE_API_KEY', 'TENANT_SESSION_SECRET', 'TENANT_AUTOMATION_KEY'];
+        const keys = ['PORTAL_FIREBASE_API_KEY', 'PORTAL_ADMIN_JSON', 'PMS_ADMIN_JSON', 'DRIVE_SCRIPT_URL', 'DRIVE_SCRIPT_KEY', 'DRIVE_FINANCE_SCRIPT_URL', 'DRIVE_FINANCE_SCRIPT_KEY', 'GOOGLE_SERVICE_ACCOUNT_JSON', 'DRIVE_ROOT_FOLDER_ID', 'PMS_FIREBASE_API_KEY', 'TENANT_SESSION_SECRET', 'TENANT_AUTOMATION_KEY'];
         console.log('[api] ' + keys.map(k => `${k}: ${process.env[k] ? process.env[k].length + ' chars' : 'MISSING'}`).join(' | '));
       } else console.warn('[api] .env.local not found next to package.json: the server functions will say their settings are missing.');
       server.middlewares.use(async (req, res, next) => {

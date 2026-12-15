@@ -7,9 +7,11 @@
 // k=bill (7 Dec 2026): a utility bill's attachment for a TENANT (no Firebase account): &e=<expiry ms>&s=<signature> made by
 // api/_bills.js billDetail for that tenant's own bill. The file must still sit in the bill's Drive folder.
 import { timingSafeEqual } from 'node:crypto';
-import { HttpError, caller, ownerOf, driveToken, fileMeta, payslipFolder, dg, DRIVE_API, fail, pms, getDoc } from './_lib.js';
+import { HttpError, caller, ownerOf, driveToken, fileMeta, payslipFolders, dg, DRIVE_API, fail, pms, getDoc } from './_lib.js';
 import { load, ticketOf, statementOf } from './_data.js';
 import { folderIdOf, signFile } from './_bills.js';
+import { signReviewFile } from './_cleaning.js';
+import { signGuideFile } from './_checkin.js';
 
 export const config = { maxDuration: 60 };
 
@@ -51,12 +53,54 @@ function sendPhoto(res, t) {
   res.end(t.buf);
 }
 
-// A tenant's utility bill file: signed link still valid, file inside the bill's folder, then streamed like the others
-async function billFile(req, res, u, billId, file) {
+// A check-in guide photo or video (10 Dec 2026): signed link still valid and the file was uploaded by the PMS as a guide file.
+// Videos go out in pieces of 3 MB at most (the player asks for the next one), so one reply never runs long.
+async function guideFile(req, res, u, file) {
   const exp = Number(u.searchParams.get('e')), sig = String(u.searchParams.get('s') || '');
-  const want = Buffer.from(signFile(billId, file, exp)), got = Buffer.from(sig);
-  if (!/^[A-Za-z0-9_-]{1,120}$/.test(billId) || !(exp > Date.now()) || want.length !== got.length || !timingSafeEqual(want, got)) throw new HttpError(403, 'This link has ended. Open the bill again.');
-  const bill = await getDoc(pms(), `utilityBills/${billId}`), folder = folderIdOf(bill?.driveFolder || bill?.invoiceLink);
+  const want = Buffer.from(signGuideFile(file, exp)), got = Buffer.from(sig);
+  if (!(exp > Date.now()) || want.length !== got.length || !timingSafeEqual(want, got)) throw new HttpError(403, 'This link has ended. Open the check-in page again.');
+  const tok = await driveToken();
+  const meta = await (await dg(`${DRIVE_API}/files/${file}?fields=name,mimeType,size,parents,appProperties,thumbnailLink&supportsAllDrives=true`, tok)).json();
+  if (meta.appProperties?.pms !== 'check-in') throw new HttpError(404, 'Not found.');
+  const size = Number(meta.size) || 0, video = /^video\//.test(meta.mimeType || '');
+  const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : 0;
+  if (w) {
+    const t = await resized(tok, file, meta.thumbnailLink, w, meta.parents, true);
+    if (t) return sendPhoto(res, t);
+    if (video) throw new HttpError(404, 'No picture for this video yet.');
+  }
+  let range = String(req.headers.range || '');
+  const m = /^bytes=(\d+)-(\d*)$/.exec(range);
+  if (video && size) {
+    const start = m ? Number(m[1]) : 0;
+    const end = Math.min(m && m[2] ? Number(m[2]) : size - 1, start + 3 * 1024 * 1024 - 1, size - 1);
+    range = `bytes=${start}-${end}`;
+  }
+  const r = await dg(`${DRIVE_API}/files/${file}?alt=media&supportsAllDrives=true`, tok, { headers: { 'Accept-Encoding': 'identity', ...(range ? { Range: range } : {}) } });
+  res.status(r.status);
+  res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
+  res.setHeader('Content-Disposition', 'inline');
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('Accept-Ranges', 'bytes');
+  for (const h of ['content-length', 'content-range']) if (r.headers.get(h)) res.setHeader(h, r.headers.get(h));
+  for await (const chunk of r.body) res.write(chunk);
+  res.end();
+}
+
+// A tenant's file (utility bill attachment, or a photo of their own cleaning review): signed link still valid, file inside the
+// bill's / review's folder, then streamed like the others. 8 Dec 2026: k=review (api/_cleaning.js reviewOf).
+const TENANT_KINDS = {
+  bill: { sign: signFile, ended: 'This link has ended. Open the bill again.',
+    folder: async id => { const bill = await getDoc(pms(), `utilityBills/${id}`); return folderIdOf(bill?.driveFolder || bill?.invoiceLink); } },
+  review: { sign: signReviewFile, ended: 'This link has ended. Open the Cleaning page again.',
+    folder: async id => String((await getDoc(pms(), `cleaningRequests/${id}`))?.tenantReview?.driveFolderId || '') }
+};
+async function billFile(req, res, u, billId, file, kind = 'bill') {
+  const K = TENANT_KINDS[kind];
+  const exp = Number(u.searchParams.get('e')), sig = String(u.searchParams.get('s') || '');
+  const want = Buffer.from(K.sign(billId, file, exp)), got = Buffer.from(sig);
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(billId) || !(exp > Date.now()) || want.length !== got.length || !timingSafeEqual(want, got)) throw new HttpError(403, K.ended);
+  const folder = await K.folder(billId);
   // Pictures (7 Dec 2026): &w=600 (the squares on the bill page) or 1600 (the viewer) come as Drive's resized WebP copy, kept
   // here 10 minutes like building photos; &dl=1 (Download) always sends the original file
   const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : 0, small = w && !u.searchParams.has('dl') && !req.headers.range;
@@ -87,14 +131,20 @@ export default async function handler(req, res) {
     const kind = u.searchParams.get('k'), id = u.searchParams.get('id') || '', f = u.searchParams.get('f') || '';
     const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : PHOTO_WIDTH;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(f)) throw new HttpError(400, 'Bad request.');
-    if (kind === 'bill') return await billFile(req, res, u, id, f);
+    if (kind === 'checkin') return await guideFile(req, res, u, f);
+    if (kind === 'bill' || kind === 'review') return await billFile(req, res, u, id, f, kind);
     const user = await caller(req, u.searchParams.get('t') || '');
     const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     const { rows } = await load(owner);
-    const tok = await driveToken();
-    let folder = '';
+    let tok = await driveToken(), folder = '';
     if (kind === 'ticket') folder = (await ticketOf(rows, id)).driveFolderId || '';
-    else if (kind === 'slip') { const { s } = await statementOf(rows, id); folder = (await payslipFolder(tok, s.id, s.unitCode, s.month)) || ''; }
+    else if (kind === 'slip') {
+      // the slip may be in the Accounting Drive or, from before the switch, the company Drive
+      const { s } = await statementOf(rows, id);
+      for (const x of await payslipFolders(s)) {
+        if ((await fileMeta(x.tok, f).catch(() => null))?.parents?.includes(x.folder)) { tok = x.tok; folder = x.folder; break; }
+      }
+    }
     else if (kind !== 'property') throw new HttpError(400, 'Bad request.');
     // property: the browser never knows the Drive file ID (it sends f=photo); the server uses the one the PMS set
     const file = kind === 'property' ? (rows.find(r => r.propertyId === id && r.photo)?.photo || '') : f;

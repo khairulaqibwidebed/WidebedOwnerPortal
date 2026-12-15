@@ -10,7 +10,9 @@
         <div v-if="msg" class="ok pop" role="status">✓ {{ msg }}</div>
 
         <!-- The current (or last) request -->
-        <section class="card pad stack" v-if="r && mode !== 'change'">
+        <!-- 8 Dec 2026 (Khairul, layout B): the last cleaning and the booking steps are apart. With a past cleaning the page shows
+             its card and a Book a cleaning button; the calendar steps open only after a tap (Back on step 1 returns here). -->
+        <section class="card pad stack" v-if="r && !mode">
           <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
             <b style="font-size: 17px">{{ r.status === 'done' || r.status === 'cancelled' || r.status === 'rejected' ? 'Your last cleaning' : 'Your cleaning' }}</b>
             <span class="tag" :class="chipOf(r)" style="margin-left: auto">{{ statusText(r) }}</span>
@@ -21,7 +23,8 @@
             <div><small>Cleaning</small><b>{{ r.typeLabel }}</b></div>
             <div v-if="r.payMethod"><small>Payment</small><b>{{ payText(r) }}</b></div>
           </div>
-          <div class="steps" v-if="['pending', 'assigned', 'done'].includes(r.status)">
+          <!-- 8 Dec 2026 (Khairul): the progress runs left to right, joined by a line -->
+          <div class="steps hsteps" v-if="['pending', 'assigned', 'done'].includes(r.status)">
             <div v-for="(s, i) in progress" :key="i" class="step" :class="s.state"><i v-html="s.state === 'done' ? icon('check', 15, 3) : String(i + 1)"></i>{{ s.label }}</div>
           </div>
           <p class="soft small" v-if="r.status === 'pending'">Widebed will confirm your cleaning soon.{{ (r.payMethod === 'qr' || r.payMethod === 'bank') && !r.paid ? ` You pay by ${r.payMethod === 'qr' ? 'QR' : 'bank transfer'} once it is accepted.` : '' }}</p>
@@ -31,6 +34,23 @@
           <p class="soft small" v-if="r.changeUntil && (r.canChange || r.canCancel)">You can {{ r.canCancel ? 'change or cancel' : 'change' }} it until {{ when(r.changeUntil) }}.</p>
           <p class="soft small" v-else-if="['pending', 'assigned'].includes(r.status) && !r.canChange">It starts in less than 24 hours. To change it, please contact Widebed.</p>
           <div v-if="formErr && !mode" class="err pop">{{ formErr }}</div>
+          <!-- 8 Dec 2026 (Khairul): once Done, the tenant rates it once (stars, comment, photos). Final once sent. -->
+          <!-- 8 Dec 2026 (Khairul, mockup A): the sent review as a tinted quote box; photos open in the Viewer (never a new tab) -->
+          <div class="rv" v-if="r.review">
+            <div class="rv-head"><b>Your review</b><span class="soft small" v-if="r.review.at">Sent {{ when(r.review.at) }}</span></div>
+            <div class="rv-quote">
+              <div class="rv-rate"><span class="rv-stars sm" role="img" :aria-label="r.review.stars + ' out of 5 stars'"><span v-for="n in 5" :key="n" class="star" :class="{ on: n <= r.review.stars }" v-html="icon('star', 22, 1.8)"></span></span><span class="rv-pill" v-if="STARS[r.review.stars]">{{ STARS[r.review.stars] }}</span></div>
+              <p class="rv-text" v-if="r.review.comment">“{{ r.review.comment }}”</p>
+              <div class="rv-pics" v-if="r.review.photos.length">
+                <button type="button" v-for="(f, i) in r.review.photos" :key="f.url" class="rv-pic" :aria-label="'View photo ' + (i + 1)" @click="showPhoto(i)"><img :src="f.url + '&w=600'" :alt="'Photo ' + (i + 1)" loading="lazy" /></button>
+              </div>
+            </div>
+          </div>
+          <!-- 8 Dec 2026 (Khairul): a button on the card; the review itself is written in a popup -->
+          <div class="rv rv-ask" v-else-if="r.canReview">
+            <div><b style="font-size: 16px">How was the cleaning?</b><p class="soft small" style="margin: 2px 0 0">Your review helps us improve.</p></div>
+            <button type="button" class="btn block" @click="openReview"><span v-html="icon('star', 20, 2)"></span>Rate this cleaning</button>
+          </div>
           <div class="btn-row" v-if="r.canChange || r.canCancel">
             <button type="button" class="btn light sm" v-if="r.canChange" :disabled="busy" @click="startChange">{{ r.status === 'rejected' ? 'Pick another day' : 'Change day or time' }}</button>
             <button type="button" class="btn line sm" v-if="r.canCancel" :disabled="busy" @click="ask = true">Cancel cleaning</button>
@@ -118,6 +138,14 @@
           </section>
         </template>
 
+        <!-- 8 Dec 2026 (Khairul): never had a cleaning: an empty card, then the same Book a cleaning button -->
+        <section class="card pad empty-cl" v-if="info.enabled && info.canNew && !r && !mode">
+          <span class="bubble" v-html="icon('broom', 24)"></span>
+          <b>No cleanings yet</b>
+          <p class="soft small">Pick a day during your stay. Widebed confirms every cleaning.</p>
+        </section>
+        <button type="button" class="btn block book-btn" v-if="info.enabled && info.canNew && !mode" @click="startNew"><span v-html="icon('cal', 20)"></span>Book a cleaning</button>
+
         <div class="card pad" v-if="!info.enabled"><p class="soft">{{ info.reason }}</p></div>
 
         <!-- Ask for a cleaning (or change the day): one step at a time -->
@@ -125,7 +153,7 @@
           <!-- The step's heading (Back, progress, question). Sits on the dark photo when it is the first thing on the page. -->
           <div class="step-head stack" style="gap: 8px">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
-            <button type="button" class="back" style="background: none; border: 0; padding: 0; cursor: pointer; font: inherit" v-if="step > 0 || mode === 'change'" @click="prev"><span v-html="icon('chevl', 20)"></span>Back</button><span v-else></span>
+            <button type="button" class="back" style="background: none; border: 0; padding: 0; cursor: pointer; font: inherit" @click="prev"><span v-html="icon('chevl', 20)"></span>Back</button>
             <div style="display: flex; align-items: center; gap: 10px"><div class="dots" aria-hidden="true"><i v-for="(x, i) in steps" :key="x" :class="{ on: i === step, done: i < step }"></i></div><span class="soft small">Step {{ step + 1 }} of {{ steps.length }}</span></div>
           </div>
           <p class="soft small" v-if="mode === 'change'">Choosing a new day and time. Widebed will confirm it again.{{ r && r.paid ? ' Your payment stays with this cleaning.' : '' }}</p>
@@ -212,6 +240,33 @@
         </form>
       </div>
     </Loader>
+    <!-- 8 Dec 2026: the review popup (stars, comment, photos). Final once sent. -->
+    <Teleport to="body"><Transition name="sheet">
+      <div class="cd" v-if="rv.open && r && r.canReview" role="dialog" aria-modal="true" aria-labelledby="rvTitle" @click.self="closeReview" @keydown.esc="closeReview">
+        <form class="cd-card rv-card" @submit.prevent="sendReview" novalidate>
+          <div><div id="rvTitle" class="cd-title">How was the cleaning?</div><p class="soft small" style="margin: 2px 0 0">{{ dayText(r.date) }} · {{ r.slotLabel }}. You can send your review once.</p></div>
+          <div class="rv-stars" role="radiogroup" aria-label="Rating">
+            <button v-for="n in 5" :key="n" type="button" role="radio" class="star" :class="{ on: n <= (rv.hover || rv.stars) }" :aria-checked="String(rv.stars === n)" :aria-label="n + (n === 1 ? ' star' : ' stars')" :disabled="rv.busy"
+              :ref="n === 1 ? 'firstStar' : undefined" @click="rv.stars = n" @mouseenter="rv.hover = n" @mouseleave="rv.hover = 0" v-html="icon('star', 36, 1.6)"></button>
+            <span class="soft small rv-word" v-if="rv.stars">{{ STARS[rv.stars] }}</span>
+          </div>
+          <div class="field" style="margin: 0"><label for="rvText">Tell us more (you can skip this)</label><textarea id="rvText" v-model="rv.comment" maxlength="500" rows="3" :disabled="rv.busy" placeholder="What went well, or what we missed"></textarea></div>
+          <div class="field" style="margin: 0"><span class="label">Photos (you can skip this)</span>
+            <div class="shots">
+              <div v-for="(p, i) in rv.photos" :key="p.url" class="shot"><img :src="p.url" :alt="'Photo ' + (i + 1)" /><button type="button" :disabled="rv.busy" :aria-label="'Remove photo ' + (i + 1)" @click="dropShot(i)" v-html="icon('x', 16, 2.5)"></button></div>
+              <label v-if="rv.photos.length < 5" class="shot add" :class="{ disabled: rv.busy }"><span v-html="icon('image', 24)"></span><span>Add</span><input type="file" accept="image/*" multiple hidden :disabled="rv.busy" @change="pickShots" /></label>
+            </div>
+            <p class="soft small" style="margin: 0">Up to 5 photos.</p>
+          </div>
+          <div v-if="rv.error" class="err pop" role="alert">{{ rv.error }}</div>
+          <div class="cd-act">
+            <button type="button" class="btn secondary" :disabled="rv.busy" @click="closeReview">Cancel</button>
+            <button class="btn" :class="{ 'is-busy': rv.busy, 'up-bar': rv.busy }" :style="{ '--p': rv.pct / 100 }" :disabled="rv.busy || !rv.stars">{{ rv.busy ? `Sending… ${rv.pct}%` : 'Send review' }}</button>
+          </div>
+        </form>
+      </div>
+    </Transition></Teleport>
+    <Teleport to="body"><Transition name="sheet"><Viewer v-if="view" :items="view.items" :start="view.start" @close="view = null" /></Transition></Teleport>
     <Teleport to="body"><Transition name="sheet"><ConfirmDialog v-if="ask" title="Cancel this cleaning?" text="Widebed will be told straight away." ok-label="Cancel cleaning" cancel-label="Keep it" busy-label="Cancelling…" :busy="busy" @cancel="ask = false" @confirm="cancel" /></Transition></Teleport>
   </div>
 </template>
@@ -221,11 +276,13 @@ import { fakeProgress } from '@/lib/progress.js';
 import Loader from '@/components/Loader.vue';
 import PayMethodSheet from '@/components/PayMethodSheet.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import Viewer from '@/components/Viewer.vue';
 import { tcall, tenant } from '@/lib/tenant.js';
 import { live } from '@/lib/live.js';
 import { keepDraft, takeDraft } from '@/lib/drafts.js';
 import { rm, dateTime } from '@/lib/format.js';
 import { icon } from '@/lib/icons.js';
+import { shrink, within, put } from '@/lib/photo-upload.js';
 
 // Weeks start on Monday, the same as the booking calendar (Dec 2026)
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -234,10 +291,13 @@ const DOWL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const STATUS = { pending: 'Waiting for Widebed', assigned: 'Accepted', done: 'Done', rejected: 'Not accepted', cancelled: 'Cancelled' };
 const addD = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const blank = () => ({ date: '', slotId: '', typeId: '', payMethod: 'cash', phone: '', notes: '' });
+const STARS = ['', 'Poor', 'Not great', 'OK', 'Good', 'Excellent'];
+// 8 Dec 2026: the review form (stars, comment, photos); folder = the Drive folder the server gave for the photos
+const blankReview = () => ({ open: false, stars: 0, hover: 0, comment: '', photos: [], folder: null, busy: false, pct: 0, error: '' });
 
 export default {
-  components: { Loader, ConfirmDialog, PayMethodSheet },
-  data() { return { DOW, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, step: 0, busy: false, formErr: '', msg: '', ask: false, method: '', acct: 0, abDir: 'ab-next', copied: '', sheet: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
+  components: { Loader, ConfirmDialog, PayMethodSheet, Viewer },
+  data() { return { DOW, STARS, rv: blankReview(), view: null, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, step: 0, busy: false, formErr: '', msg: '', ask: false, method: '', acct: 0, abDir: 'ab-next', copied: '', sheet: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
   computed: {
     // Price for the chosen type: the unit's base price + the type's price (never below RM0)
     chosenType() { return (this.info?.types || []).find(x => x.id === this.f.typeId) || null; },
@@ -288,7 +348,9 @@ export default {
   },
   // The account box slides the way the picked tile is (a later bank from the right, an earlier one from the left)
   watch: {
-    acct(n, o) { this.abDir = n >= o ? 'ab-next' : 'ab-prev'; }
+    acct(n, o) { this.abDir = n >= o ? 'ab-next' : 'ab-prev'; },
+    // The cleaning can no longer be reviewed (sent from another device, or a new request): the popup closes
+    'r.canReview'(ok) { if (!ok && this.rv.open) { this.rv.busy = false; this.closeReview(); } }
 
   },
   mounted() {
@@ -298,7 +360,7 @@ export default {
     // Near-live: after every live check (about every 10 s) the cleaning is asked for again quietly (lib/live.js)
     this.$watch(() => live.at, () => this.quiet());
   },
-  unmounted() { this.dropDraft?.(); if (this.up.preview) URL.revokeObjectURL(this.up.preview); clearTimeout(this.copyT); },
+  unmounted() { this.dropDraft?.(); if (this.up.preview) URL.revokeObjectURL(this.up.preview); clearTimeout(this.copyT); this.clearShots(); document.body.style.overflow = ''; },
   methods: {
     dayText(d) { return d ? `${DOWL[new Date(d + 'T00:00:00Z').getUTCDay()]}, ${+d.slice(8, 10)} ${MONTH[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : ''; },
     when: dateTime,
@@ -320,7 +382,8 @@ export default {
     pickDay(d) { this.f.date = d; if (!(this.freeOf(d, this.f.slotId) > 0)) this.f.slotId = ''; },
     apply(info) {
       this.info = info;
-      this.mode = info.enabled && info.canNew ? 'new' : '';
+      // The booking steps open only after Book a cleaning (and stay open over a quiet refresh)
+      this.mode = info.enabled && info.canNew && this.mode === 'new' ? 'new' : '';
       this.f = blank(); this.page = 0; this.step = 0;
       if (info.types?.length === 1) this.f.typeId = info.types[0].id;
       // Paying: start on the way they chose when asking (or the other one if that is not set up); keep a valid bank pick
@@ -359,7 +422,7 @@ export default {
       try {
         const info = await tcall('cleaning');
         if (JSON.stringify(info) === JSON.stringify(this.info)) return;
-        const doing = this.ask || this.up.file || (this.mode && (this.step > 0 || this.f.date || this.f.slotId || this.mode === 'change'));
+        const doing = this.ask || this.up.file || this.rv.open || this.rv.busy || (this.mode && (this.step > 0 || this.f.date || this.f.slotId || this.mode === 'change'));
         if (!doing) return this.apply(info);
         this.info = info;
         if (this.mode && this.f.date && !this.pickable.includes(this.f.date)) { this.f.date = ''; this.f.slotId = ''; this.step = 0; this.formErr = 'The day you picked was just taken. Please choose another.'; }
@@ -368,7 +431,12 @@ export default {
     },
     startChange() { this.f = blank(); this.page = 0; this.step = 0; this.formErr = ''; this.msg = ''; this.mode = 'change'; },
     next() { this.formErr = ''; if (this.canNext) { this.step = Math.min(this.step + 1, this.steps.length - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
-    prev() { this.formErr = ''; if (this.step > 0) this.step--; else if (this.mode === 'change') this.mode = ''; },
+    prev() { this.formErr = ''; if (this.step > 0) this.step--; else { this.mode = ''; window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+    startNew() {
+      this.f = blank(); if (this.info.types?.length === 1) this.f.typeId = this.info.types[0].id;
+      this.page = 0; this.step = 0; this.formErr = ''; this.msg = ''; this.mode = 'new';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
     icon,
     // 7 Dec 2026: the phone payment-method popup
     wayName(m) { return { cash: 'Cash', qr: 'QR', bank: 'Bank transfer' }[m] || ''; },
@@ -404,6 +472,58 @@ export default {
       if (!f.typeId) return (this.formErr = 'Please choose the type of cleaning.');
       if (!f.payMethod) return (this.formErr = 'Please choose how you will pay.');
       return this.run('cleaningRequest', { ...f }, 'Cleaning requested. Widebed will confirm it soon.');
+    },
+    // ---------- the review (8 Dec 2026) ----------
+    // The review's photos on top of the page (components/Viewer.vue)
+    showPhoto(i) {
+      const list = this.r?.review?.photos || [];
+      this.view = { items: list.map((f, n) => ({ name: 'Photo ' + (n + 1), mimeType: 'image/jpeg', url: f.url + '&w=1600', download: f.url + '&dl=1' })), start: i };
+    },
+    // The popup keeps what was typed if it is closed and opened again (until the page is left or the review is sent)
+    openReview() { this.rv.open = true; this.rv.error = ''; document.body.style.overflow = 'hidden'; this.$nextTick(() => { const b = this.$refs.firstStar; (Array.isArray(b) ? b[0] : b)?.focus?.(); }); },
+    closeReview() { if (this.rv.busy) return; this.rv.open = false; this.rv.hover = 0; document.body.style.overflow = ''; },
+    clearShots() { this.rv.photos.forEach(p => URL.revokeObjectURL(p.url)); this.rv.photos = []; this.rv.folder = null; },
+    pickShots(e) {
+      const files = [...(e.target.files || [])]; e.target.value = '';
+      this.rv.error = '';
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) { this.rv.error = 'Photos only, please.'; continue; }
+        if (this.rv.photos.length >= 5) { this.rv.error = 'Up to 5 photos.'; break; }
+        this.rv.photos.push({ file, url: URL.createObjectURL(file), sent: false });
+      }
+    },
+    // Taking off a photo that already reached Drive (a send that failed half way): start a new folder, so it is left out
+    dropShot(i) {
+      const [p] = this.rv.photos.splice(i, 1);
+      URL.revokeObjectURL(p.url);
+      if (p.sent) { this.rv.folder = null; this.rv.photos.forEach(x => (x.sent = false)); }
+    },
+    async sendReview() {
+      const rv = this.rv;
+      if (rv.busy) return;
+      if (!rv.stars) return (rv.error = 'Please pick 1 to 5 stars.');
+      rv.busy = true; rv.error = ''; this.msg = '';
+      const bar = fakeProgress(n => (rv.pct = n));
+      try {
+        // One photo at a time, straight to Drive; the ones already sent are not sent again on a retry
+        for (const p of rv.photos) {
+          if (p.sent) continue;
+          const file = await within(20000, 'Preparing the photo', shrink(p.file));
+          const s = await within(45000, 'Opening Drive', tcall('cleaningReviewPhoto', { name: file.name, mimeType: file.type, size: file.size, ...rv.folder }));
+          await put(s.uploadUrl, file);
+          rv.folder = { month: s.month, sig: s.sig };
+          p.sent = true;
+        }
+        const info = await tcall('cleaningReview', { stars: rv.stars, comment: rv.comment, ...(rv.photos.length ? rv.folder : null) });
+        await bar.done();
+        this.clearShots(); this.rv = blankReview(); document.body.style.overflow = '';
+        this.apply(info);
+        this.msg = 'Thank you for your review.';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (e) {
+        if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } });
+        rv.error = e.message; if (e.status === 409) this.load();
+      } finally { bar.stop(); rv.busy = false; }
     },
     async cancel() { await this.run('cleaningCancel', {}, 'Cleaning cancelled.'); this.ask = false; },
     // Keep the picked screenshot (with a preview) until Confirm payment
@@ -471,6 +591,48 @@ export default {
 </script>
 
 <style scoped>
+.hsteps { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: 4px 0; }
+.hsteps .step { position: relative; flex-direction: column; gap: 8px; text-align: center; font-size: 14px; line-height: 1.3; }
+.hsteps .step i { position: relative; z-index: 1; }
+/* the line from one circle to the next; coloured once that step is done */
+.hsteps .step:not(:last-child)::after { content: ''; position: absolute; top: 13.5px; left: calc(50% + 21px); right: calc(-50% + 21px); height: 3px; border-radius: 3px; background: #f1ece9; }
+.hsteps .step.done:not(:last-child)::after { background: var(--brand); }
+@media (max-width: 480px) { .hsteps .step { font-size: 12.5px; } }
+/* 8 Dec 2026: the review after a Done cleaning */
+.rv { display: grid; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line-2); }
+.rv-stars { display: flex; align-items: center; gap: 4px; }
+.rv-ask .btn, .book-btn { gap: 8px; }
+.empty-cl { display: grid; justify-items: center; gap: 6px; text-align: center; padding-top: 26px; padding-bottom: 26px; }
+.empty-cl b { font-size: 17px; }
+.empty-cl p { margin: 0; max-width: 320px; }
+.rv-card .rv-stars { margin: 2px 0; }
+.rv-stars .star { display: inline-grid; place-items: center; padding: 2px; border: 0; background: none; color: #d6cfca; cursor: pointer; transition: transform .15s ease, color .15s ease; -webkit-tap-highlight-color: transparent; }
+.rv-stars .star.on { color: #f2a93b; }
+.rv-stars .star.on :deep(svg) { fill: currentColor; }
+.rv-stars button.star:active:not(:disabled) { transform: scale(.88); }
+.rv-stars.sm .star { padding: 0; cursor: default; }
+.rv-word { margin-left: 8px; font-weight: 600; }
+.rv-text { margin: 0; font-size: 15.5px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+/* 8 Dec 2026 (mockup A): the sent review */
+.rv-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.rv-head b { font-size: 16px; }
+.rv-quote { display: grid; gap: 12px; padding: 14px 16px; border-radius: 14px; background: var(--bg, #faf6f3); }
+.rv-rate { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rv-pill { padding: 2px 10px; border-radius: 20px; background: #fff1e0; color: #8a5410; font-size: 13px; font-weight: 600; }
+.rv-pics { display: flex; flex-wrap: wrap; gap: 10px; }
+.rv-pic { width: 84px; height: 84px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--tint); cursor: zoom-in; transition: transform .15s ease; }
+.rv-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rv-pic:active { transform: scale(.96); }
+.rv-pic:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .rv-pic { transition: none; } }
+/* Same photo tiles as Issues.vue. KEEP IN STEP. */
+.shots { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.shot { position: relative; width: 84px; height: 84px; border-radius: 14px; overflow: hidden; }
+.shot img { width: 100%; height: 100%; object-fit: cover; }
+.shot button { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border: 0; border-radius: 50%; background: rgba(31,35,40,.72); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.shot.add { margin: 0; display: grid; place-content: center; justify-items: center; gap: 4px; background: var(--tint); color: var(--accent-ink); font-size: 13px; cursor: pointer; }
+.shot.add.disabled { opacity: .5; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .rv-stars .star { transition: none; } }
 .qr-steps { text-align: left; margin: 0; padding-left: 22px; font-size: 14.5px; display: grid; gap: 4px; width: 100%; }
 .upload.disabled { opacity: .5; pointer-events: none; }
 .choice > span:nth-child(2) { display: grid; gap: 2px; }

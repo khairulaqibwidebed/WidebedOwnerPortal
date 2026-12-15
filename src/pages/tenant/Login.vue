@@ -30,7 +30,7 @@ const NOTES = {
   signin: 'Please sign in again. If your password was changed, use the new one.',
   ended: 'Your access to this booking has ended. Please contact Widebed if you need anything.',
   inactive: 'This booking is not active. Please contact Widebed.',
-  early: 'Your login is not open yet. It opens one day before check-in.'
+  early: 'Your login is not open yet. It opens shortly before your check-in.'
 };
 const tries = (msg, left) => (left > 0 && left <= 3 ? `${msg} ${left} ${left === 1 ? 'try' : 'tries'} left before sign-in is locked for 15 minutes.` : msg);
 

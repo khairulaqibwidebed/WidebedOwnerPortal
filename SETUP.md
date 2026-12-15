@@ -52,6 +52,7 @@ console.firebase.google.com > Add project (for example `widebed-owner-portal`, f
   - `PORTAL_FIREBASE_API_KEY` (same value as `VITE_FIREBASE_API_KEY`)
   - `PORTAL_ADMIN_JSON`, `PMS_ADMIN_JSON` (step 2, paste the whole JSON)
   - Drive (same values the PMS Vercel project uses): `DRIVE_SCRIPT_URL` and `DRIVE_SCRIPT_KEY`, or `GOOGLE_SERVICE_ACCOUNT_JSON` and `DRIVE_ROOT_FOLDER_ID`
+  - Accounting's Drive (14 Dec 2026; tenant receipts and owners' pay slips): `DRIVE_FINANCE_SCRIPT_URL` and `DRIVE_FINANCE_SCRIPT_KEY`, same values as the PMS. Set both projects together; steps in the PMS `apps-script-uploads/SETUP.md`
 - Deploy, then add the Vercel domain to Firebase Authorized domains (step 1).
 
 ### 4. In the PMS
@@ -99,7 +100,7 @@ The site is now called PMS-Assist. Tenants sign in on their own page, `/t/login`
 - **My account** (`/t/account`, the round letter at the top right): booking no., status, dates, length of stay, unit, address,
   deposits, the date sign-in ends, Help and Sign out. Only the tenant's first name is sent, so no email or phone is shown.
 - Bills and Report a problem come in later stages.
-- Sign-in opens 1 day before check-in and closes N days after check-out (Booking settings > Tenant portal in the PMS, 30 to start).
+- Sign-in opens M days before check-in (7 to start, same PMS setting) and closes N days after check-out (Booking settings > Tenant portal in the PMS, 30 to start).
   A cancelled booking, a reset password or the end of that window signs them out on the next page open.
 - 5 wrong tries for one booking no. (or 20 from one internet address) in 15 minutes locks sign-in for 15 minutes.
 
@@ -146,7 +147,7 @@ Answers:
 - `404 { code: "not_found" }`: no live booking with that no. (cancelled, or not in Portfolio > Bookings).
 - `409` without a code: two live bookings share that booking no.; staff must fix it in the PMS.
 - `401`: wrong automation key.
-Call it about 1 day before check-in (the day sign-in opens). The password is never stored anywhere readable, so keep it only
+Call it any time from the day sign-in opens. The password is never stored anywhere readable, so keep it only
 long enough to send the email.
 
 ### Notifying an automation on staff Make/Reset
@@ -182,11 +183,18 @@ Every confirmed booking (not Awaiting payment) gets a Cleaning tab on the portal
   on the duty calendar for that session plus or minus a number (nobody planned = no booking). Not set = Hard 2.
   One day differently: Housekeeping > Today > open a property. Waiting and accepted requests both count.
   Staff can still add or move a request into a full session after a warning.
+- Review (8 Dec 2026): once a cleaning is Done, the tenant rates it once on the portal: 1 to 5 stars, a comment (optional)
+  and up to 5 photos (optional). Final once sent. Operations get a notification ("Low rating" for 1 or 2 stars). The card
+  stays on the last cleaning until the tenant asks for another. Photos: Drive / Cleaning Reviews / <month> / "Cleaning review
+  <unit> <date> (<last 5 of request id>)". PMS: Housekeeping > Requests shows the stars in the list and the full
+  review (comment, photo links) when a request is opened.
 
 ### Data
 - PMS `hkCapacity/{propertyId}` { mode, hard, offset, days { date: { mode, hard, offset } } }: new rules, Draft 1.36.
 - PMS `tenantCleaning/{bookingId}` { lastRequestId, bookingNo }: written by this portal's server only (no rules needed).
 - Requests are normal `cleaningRequests` with `source: 'portal'`, `linkId: 'bk_<bookingId>'`.
+- Review on the request: `tenantReview` { stars, comment, photos [{ name, url }], driveFolderId, driveFolderUrl } and
+  `tenantReviewAt`, written by this portal's server only. No rules change: staff can only update open requests, never done ones.
 
 ### Needed before it works online
 - Publish PMS rules Draft 1.36 (firebase/firestore.rules).

@@ -59,7 +59,7 @@ const FAQ = [
   ] },
   { title: 'Your stay and account', icon: 'home', items: [
     { q: 'When do I get my deposit back?', a: 'After check-out, less any charges, as set out in your booking terms.' },
-    { q: 'How long can I use this page?', a: 'Until the date shown at the bottom of the My stay page, shortly after your check-out. Your sign-in opens one day before check-in.' },
+    { q: 'How long can I use this page?', a: 'Until the date shown at the bottom of the My stay page, shortly after your check-out. Your sign-in opens shortly before your check-in.' },
     { q: 'I forgot my password. What do I do?', a: 'Please ask Widebed for a new one. Your booking no. stays the same.' },
     { q: 'Is my information safe?', a: 'Only someone with your booking no. and password can see your stay. Please keep your password private and sign out on shared phones.' }
   ] }
