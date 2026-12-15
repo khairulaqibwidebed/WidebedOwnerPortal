@@ -30,6 +30,8 @@ const routes = [
   { path: '/t/checkin', component: () => import('@/pages/tenant/CheckIn.vue'), meta: { tenant: true, title: 'How to check in' } },
   { path: '/t/bills', component: () => import('@/pages/tenant/Bills.vue'), meta: { tenant: true, title: 'Bills' } },
   { path: '/t/bills/:id', component: () => import('@/pages/tenant/BillPage.vue'), meta: { tenant: true, title: 'Bill' } },
+  // 15 Dec 2026: one rent month (charges, payments, receipts, invoice)
+  { path: '/t/rent/:key', component: () => import('@/pages/tenant/RentPage.vue'), meta: { tenant: true, title: 'Rent' } },
   { path: '/t/issues', component: () => import('@/pages/tenant/Issues.vue'), meta: { tenant: true, title: 'Issues' } },
   { path: '/t/issues/:id', component: () => import('@/pages/tenant/IssueChatPage.vue'), meta: { tenant: true, title: 'Chat' } },
   { path: '/t/help', component: () => import('@/pages/tenant/Help.vue'), meta: { tenant: true, title: 'Help' } },

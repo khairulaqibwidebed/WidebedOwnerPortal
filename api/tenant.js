@@ -11,6 +11,8 @@
 //   bills -> { bills, toPay, pay }   Utility bills (api/_bills.js, 7 Dec 2026): the PMS bills of this booking
 //   billSlip { billIds, method, name, mimeType, size, payId?, month?, sig? } -> { uploadUrl, payId, month, sig }
 //   billPaid { billIds, method, payId, month, sig } -> { bills, toPay, pay }   receipt -> PMS Offline Payments (Pending)
+//     15 Dec 2026: bills, billSlip and billPaid also carry rent (rent months in "rent", rentKeys = the months ticked, oldest first)
+//   rentMonth { key } -> { month, term, last }   rentInvoice { key } -> { inv, only, header, terms, bank, folio }   receipt { no } -> { values }
 //   bill { billId } -> { bill }   one bill with its payments and files (signed /api/file?k=bill links, 2 hours)
 // The automation (Widebed's own check-in email system):
 //   issue { bookingNo }   header X-Automation-Key: <TENANT_AUTOMATION_KEY>
@@ -49,7 +51,7 @@ import { HttpError, pms, portal, getDoc, setDoc, deleteDoc, query, batchGet, low
 import { day, nightsOf } from './_data.js';
 import { cleaningInfo, requestCleaning, changeCleaning, cancelCleaning, cleaningSlip, cleaningPaid, cleaningCash, cleaningReviewPhoto, reviewCleaning } from './_cleaning.js';
 import { issuesInfo, raiseIssue, issuePhoto, issueChat, issueSend, issuePic } from './_issues.js';
-import { billsInfo, billSlip, billPaid, billDetail } from './_bills.js';
+import { billsInfo, billSlip, billPaid, billDetail, rentMonthInfo, rentInvoiceInfo, receiptInfo } from './_bills.js';
 import { checkInInfo } from './_checkin.js';
 
 const scrypt = promisify(scryptCb);
@@ -320,6 +322,10 @@ export default async function handler(req, res) {
       case 'bill': { const { b } = await tenantOf(req); return send(res, 200, await billDetail(b, body)); }
       case 'billSlip': { const { b } = await tenantOf(req); return send(res, 200, await billSlip(b, body, String(req.headers.origin || ''))); }
       case 'billPaid': { const { b } = await tenantOf(req); await billPaid(b, body); return send(res, 200, await billsInfo(b)); }
+      // Rent (15 Dec 2026, api/_rent.js): a month's page, its invoice figures (the portal draws the PDF), an RC receipt's printed values
+      case 'rentMonth': { const { b } = await tenantOf(req); return send(res, 200, await rentMonthInfo(b, body)); }
+      case 'rentInvoice': { const { b } = await tenantOf(req); return send(res, 200, await rentInvoiceInfo(b, body)); }
+      case 'receipt': { const { b } = await tenantOf(req); return send(res, 200, await receiptInfo(b, body)); }
 
       case 'issue': {
         const key = String(req.headers['x-automation-key'] || ''), want = secret('TENANT_AUTOMATION_KEY');
