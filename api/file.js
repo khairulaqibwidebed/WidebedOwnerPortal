@@ -7,7 +7,7 @@
 // k=bill (7 Dec 2026): a utility bill's attachment for a TENANT (no Firebase account): &e=<expiry ms>&s=<signature> made by
 // api/_bills.js billDetail for that tenant's own bill. The file must still sit in the bill's Drive folder.
 import { timingSafeEqual } from 'node:crypto';
-import { HttpError, caller, ownerOf, driveToken, fileMeta, payslipFolder, dg, DRIVE_API, fail, pms, getDoc } from './_lib.js';
+import { HttpError, caller, ownerOf, driveToken, fileMeta, payslipFolders, dg, DRIVE_API, fail, pms, getDoc } from './_lib.js';
 import { load, ticketOf, statementOf } from './_data.js';
 import { folderIdOf, signFile } from './_bills.js';
 import { signReviewFile } from './_cleaning.js';
@@ -136,10 +136,15 @@ export default async function handler(req, res) {
     const user = await caller(req, u.searchParams.get('t') || '');
     const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     const { rows } = await load(owner);
-    const tok = await driveToken();
-    let folder = '';
+    let tok = await driveToken(), folder = '';
     if (kind === 'ticket') folder = (await ticketOf(rows, id)).driveFolderId || '';
-    else if (kind === 'slip') { const { s } = await statementOf(rows, id); folder = (await payslipFolder(tok, s.id, s.unitCode, s.month)) || ''; }
+    else if (kind === 'slip') {
+      // the slip may be in the Accounting Drive or, from before the switch, the company Drive
+      const { s } = await statementOf(rows, id);
+      for (const x of await payslipFolders(s)) {
+        if ((await fileMeta(x.tok, f).catch(() => null))?.parents?.includes(x.folder)) { tok = x.tok; folder = x.folder; break; }
+      }
+    }
     else if (kind !== 'property') throw new HttpError(400, 'Bad request.');
     // property: the browser never knows the Drive file ID (it sends f=photo); the server uses the one the PMS set
     const file = kind === 'property' ? (rows.find(r => r.propertyId === id && r.photo)?.photo || '') : f;

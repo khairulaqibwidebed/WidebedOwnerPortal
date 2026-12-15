@@ -52,6 +52,7 @@ console.firebase.google.com > Add project (for example `widebed-owner-portal`, f
   - `PORTAL_FIREBASE_API_KEY` (same value as `VITE_FIREBASE_API_KEY`)
   - `PORTAL_ADMIN_JSON`, `PMS_ADMIN_JSON` (step 2, paste the whole JSON)
   - Drive (same values the PMS Vercel project uses): `DRIVE_SCRIPT_URL` and `DRIVE_SCRIPT_KEY`, or `GOOGLE_SERVICE_ACCOUNT_JSON` and `DRIVE_ROOT_FOLDER_ID`
+  - Accounting's Drive (14 Dec 2026; tenant receipts and owners' pay slips): `DRIVE_FINANCE_SCRIPT_URL` and `DRIVE_FINANCE_SCRIPT_KEY`, same values as the PMS. Set both projects together; steps in the PMS `apps-script-uploads/SETUP.md`
 - Deploy, then add the Vercel domain to Firebase Authorized domains (step 1).
 
 ### 4. In the PMS
