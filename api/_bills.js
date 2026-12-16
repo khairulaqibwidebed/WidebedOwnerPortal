@@ -19,6 +19,8 @@
 import { createHmac } from 'node:crypto';
 import { HttpError, pms, getDoc, query, commit, myDay, driveToken, dg, listFolder, DRIVE_API } from './_lib.js';
 import { UPLOAD, monthFolder, payFolder, newId, bankAccounts } from './_cleaning.js';
+// 15 Dec 2026 (Khairul): rent months on the same page and in the same payment (api/_rent.js)
+import { rentState, rentShown, rentToPay, rentPayable, rentPicked, rentMonth, rentInvoice, receiptValues, receiptList, rentPaidBy } from './_rent.js';
 
 // KEEP IN STEP with the PMS src/lib/utility-bills.js (KINDS, billOf, statusOf)
 const KINDS = { electricity: 'Electricity', water: 'Water', sewerage: 'Sewerage', internet: 'Internet' };
@@ -42,7 +44,8 @@ async function ctx(b) {
   const k = pms();
   const [bills, pays] = await Promise.all([
     query(k, 'utilityBills', [['bookingId', 'EQUAL', b.id]], 200),
-    query(k, 'offlinePayments', [['bookingId', 'EQUAL', b.id]], 500, ['status', 'tenantBills', 'billIds', 'parts', 'amount', 'date', 'mode', 'createdAt', 'rejectReason', 'verifiedDate'])]);
+    query(k, 'offlinePayments', [['bookingId', 'EQUAL', b.id]], 500, ['status', 'tenantBills', 'billIds', 'parts', 'amount', 'date', 'mode', 'createdAt', 'rejectReason', 'verifiedDate',
+      'forMonth', 'receiptNo', 'tenantRent'])]);
   const list = bills.map(billOf).filter(x => x.total > 0)
     .sort((x, y) => firstDate(y).localeCompare(firstDate(x)) || String(y.lodgedAt).localeCompare(String(x.lodgedAt)));
   // A portal payment not yet linked (Checked links it, and then the bill's own paid amount shows it)
@@ -52,7 +55,7 @@ async function ctx(b) {
   // 7 Dec 2026: receipts Accounting rejected (PMS Offline Payments, with a reason). They hold nothing, so the bill can be paid again.
   const rejected = pays.filter(p => Array.isArray(p.tenantBills) && p.tenantBills.length && !(p.billIds || []).length && p.status === 'Rejected')
     .sort((p, q) => String(q.verifiedDate || q.date || '').localeCompare(String(p.verifiedDate || p.date || '')));
-  return { k, list, held, waiting, pays, rejected };
+  return { k, list, held, waiting, pays, rejected, rent: rentState(b, pays) };
 }
 const billPart = (p, id) => r2(p.tenantBills.filter(t => t.billId === id).reduce((a, t) => a + (Number(t.amount) || 0), 0));
 const rejText = p => String(p.rejectReason || '').slice(0, 500);
@@ -82,16 +85,52 @@ const shown = (c, x) => {
 export async function billsInfo(b) {
   const c = await ctx(b);
   const bills = c.list.map(x => shown(c, x));
-  const due = bills.some(x => x.canPay);
+  const due = bills.some(x => x.canPay) || rentPayable(c.rent).length > 0;
   const pay = due ? await branchPay(b, true).catch(e => { console.error('[tenant bills] branch pay', e.message); return null; }) : null;
   const ways = { qr: !!pay?.qrOk && !!pay?.qr, bank: !!pay?.accounts?.length };
-  return { bills, toPay: r2(bills.reduce((a, x) => a + (x.canPay ? x.left - x.waiting : 0), 0)),
+  return { bills, rent: rentShown(c.rent), paid: paidHistory(c), checking: checkingList(c), toPay: r2(bills.reduce((a, x) => a + (x.canPay ? x.left - x.waiting : 0), 0) + rentToPay(c.rent)),
     pay: due ? { ...ways, qr: ways.qr ? pay.qr : '', accountName: pay?.accountName || '', bankName: pay?.bankName || '', accountNo: pay?.accountNo || '', accounts: pay?.accounts || [] } : null };
 }
 
+// 15 Dec 2026 (Khairul, Paid tab style J1): the Checked payments on this booking, newest first, each with what it paid:
+// rent months (api/_rent.js rentPaidBy) and utility bills (its Utilities part). A paid month or bill no payment names (paid by
+// carry forward, or marked paid in the PMS without a payment) goes in a last group with no date.
+function paidHistory(c) {
+  const seenRent = new Set(), seenBill = new Set();
+  const billItems = p => (Array.isArray(p.parts) ? p.parts : []).filter(t => t?.type === 'utilities').flatMap(t => t.bills || [])
+    .map(t => ({ bill: c.list.find(x => x.id === t?.billId), amount: r2(t?.amount) })).filter(x => x.bill && x.amount > 0);
+  const label = b => [...new Set(b.lines.map(l => KINDS[l.kind] || l.kind))].join(', ') || 'Utility bill';
+  const span = b => ({ from: b.lines.map(l => l.from).filter(Boolean).sort()[0] || '', to: b.lines.map(l => l.to).filter(Boolean).sort().slice(-1)[0] || '' });
+  const pays = c.pays.filter(p => p.status === 'Checked').map(p => {
+    const rent = rentPaidBy(c.rent, p), bills = billItems(p);
+    rent.forEach(x => seenRent.add(x.key)); bills.forEach(x => seenBill.add(x.bill.id));
+    const items = [...rent.map(x => ({ type: 'rent', ...x })), ...bills.map(x => ({ type: 'bill', id: x.bill.id, kind: x.bill.lines[0]?.kind || '', label: label(x.bill), ...span(x.bill), amount: x.amount }))];
+    return items.length ? { id: p.id, date: p.date || '', mode: p.mode || '', amount: r2(p.amount), receiptNo: p.receiptNo || '', items } : null;
+  }).filter(Boolean).sort((p, q) => String(q.date).localeCompare(String(p.date)));
+  const otherRent = (c.rent?.months || []).filter(m => m.state === 'paid' && !seenRent.has(m.key)).map(m => ({ type: 'rent', key: m.key, label: m.label, from: m.from, to: m.to, amount: m.due }));
+  const otherBills = c.list.filter(x => x.status === 'paid' && !seenBill.has(x.id)).map(x => ({ type: 'bill', id: x.id, kind: x.lines[0]?.kind || '', label: label(x), ...span(x), amount: x.total }));
+  const other = [...otherRent, ...otherBills];
+  return other.length ? [...pays, { id: 'other', date: '', mode: '', amount: r2(other.reduce((t, x) => t + x.amount, 0)), receiptNo: '', other: true, items: other }] : pays;
+}
+
+// 15 Dec 2026 (Khairul, To pay style K2): payments still waiting for Accounting (Pending, Unknown, Edited), newest first, each
+// with the rent months and utility bills it covers (a tenant portal receipt: what the tenant ticked; else its lines).
+function checkingList(c) {
+  const label = b => [...new Set(b.lines.map(l => KINDS[l.kind] || l.kind))].join(', ') || 'Utility bill';
+  const span = b => ({ from: b.lines.map(l => l.from).filter(Boolean).sort()[0] || '', to: b.lines.map(l => l.to).filter(Boolean).sort().slice(-1)[0] || '' });
+  return c.pays.filter(p => WAITING.includes(p.status)).map(p => {
+    const billParts = Array.isArray(p.tenantBills) && p.tenantBills.length && !(p.billIds || []).length ? p.tenantBills
+      : (Array.isArray(p.parts) ? p.parts : []).filter(t => t?.type === 'utilities').flatMap(t => t.bills || []);
+    const bills = billParts.map(t => ({ bill: c.list.find(x => x.id === t?.billId), amount: r2(t?.amount) })).filter(x => x.bill && x.amount > 0);
+    const items = [...rentPaidBy(c.rent, p).map(x => ({ type: 'rent', ...x })),
+      ...bills.map(x => ({ type: 'bill', id: x.bill.id, kind: x.bill.lines[0]?.kind || '', label: label(x.bill), ...span(x.bill), amount: x.amount }))];
+    return items.length ? { id: p.id, date: p.date || '', mode: p.mode || '', amount: r2(p.amount), items } : null;
+  }).filter(Boolean).sort((p, q) => String(q.date).localeCompare(String(p.date)));
+}
+
 // The bills picked, checked against what is still payable: [{ bill, amount }]
-function picked(c, ids) {
-  if (!Array.isArray(ids) || !ids.length || ids.length > 30) throw new HttpError(400, 'Tick the bills you are paying.');
+function picked(c, ids, rentKeys = []) {
+  if (!Array.isArray(ids) || ids.length > 30 || (!ids.length && !rentKeys.length)) throw new HttpError(400, 'Tick the bills you are paying.');
   const out = [];
   for (const id of [...new Set(ids.map(String))]) {
     const x = c.list.find(y => y.id === id);
@@ -103,26 +142,29 @@ function picked(c, ids) {
 }
 const METHODS = { qr: 'Online banking / QR', bank: 'Bank transfer' };
 const PAY_ID = /^[A-Za-z0-9]{20}$/, MONTH_OK = /^\d{4}-\d{2} [A-Za-z]+$/;
-const signPay = (bookingId, payId, month, ids, method) => createHmac('sha256', process.env.TENANT_SESSION_SECRET || '')
-  .update(`bill-pay:${bookingId}:${payId}:${month}:${[...ids].map(String).sort().join(',')}:${method}`).digest('base64url').slice(0, 32);
-const payLabel = b => `${myDay()} Utilities ${b.unitCode || ''} ${b.bookingNo || ''}`;
+// 15 Dec 2026: the rent months ticked are part of the signature too (keys = lease month keys, oldest first)
+const signPay = (bookingId, payId, month, ids, method, keys = []) => createHmac('sha256', process.env.TENANT_SESSION_SECRET || '')
+  .update(`bill-pay:${bookingId}:${payId}:${month}:${[...ids].map(String).sort().join(',')}:${method}${keys.length ? ':rent:' + keys.join(',') : ''}`).digest('base64url').slice(0, 32);
+const what = (bills, rent) => (bills && rent ? 'Rent and utilities' : rent ? 'Rent' : 'Utilities');
+const payLabel = (b, bills = true, rent = false) => `${myDay()} ${what(bills, rent)} ${b.unitCode || ''} ${b.bookingNo || ''}`;
+const keysOf = body => (Array.isArray(body.rentKeys) ? body.rentKeys.map(String).slice(0, 24) : []);
 
 // Opens a Drive upload for the receipt (same folders as the PMS: Offline Payments / <month> / "<label> (<last 5 of id>)").
 // Sending back the payId / month / sig it gave adds another file to the same folder.
 export async function billSlip(b, body, origin) {
-  const c = await ctx(b), ids = Array.isArray(body.billIds) ? body.billIds : [], method = String(body.method || '');
+  const c = await ctx(b), ids = Array.isArray(body.billIds) ? body.billIds : [], method = String(body.method || ''), keys = keysOf(body);
   if (!METHODS[method]) throw new HttpError(400, 'Choose how you paid: QR or bank transfer.');
-  picked(c, ids);
+  picked(c, ids, keys); rentPicked(c.rent, keys);
   const mime = String(body.mimeType || '');
   if (!/^image\/[a-z0-9.+-]+$/i.test(mime) && mime !== 'application/pdf') throw new HttpError(400, 'Upload a picture or PDF of your receipt.');
   if (Number(body.size) > 10 * 1024 * 1024) throw new HttpError(400, 'That file is too big (10 MB at most).');
-  const again = PAY_ID.test(String(body.payId || '')) && MONTH_OK.test(String(body.month || '')) && String(body.sig || '') === signPay(b.id, body.payId, body.month, ids, method);
+  const again = PAY_ID.test(String(body.payId || '')) && MONTH_OK.test(String(body.month || '')) && String(body.sig || '') === signPay(b.id, body.payId, body.month, ids, method, keys);
   const payId = again ? String(body.payId) : newId(), month = again ? String(body.month) : monthFolder();
-  const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(b), month);
+  const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(b, ids.length > 0, keys.length > 0), month);
   const s = await dg(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id`, tok, { method: 'POST',
     headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, ...(origin ? { Origin: origin } : {}) },
     body: JSON.stringify({ name: String(body.name || 'receipt').replace(/[\\/]/g, '_').slice(0, 120), parents: [folderId] }) });
-  return { uploadUrl: s.headers.get('location'), payId, month, sig: signPay(b.id, payId, month, ids, method) };
+  return { uploadUrl: s.headers.get('location'), payId, month, sig: signPay(b.id, payId, month, ids, method, keys) };
 }
 
 // A PMS notification to a role (same fields as services/notificationService.js in the PMS)
@@ -133,16 +175,17 @@ const note = (role, title, message, refId, link) => ({
 
 // After the upload: the payment goes to Offline Payments as Pending; the bills stay Unpaid until Accounting set it to Checked
 export async function billPaid(b, body) {
-  const c = await ctx(b), ids = Array.isArray(body.billIds) ? body.billIds : [], method = String(body.method || '');
+  const c = await ctx(b), ids = Array.isArray(body.billIds) ? body.billIds : [], method = String(body.method || ''), keys = keysOf(body);
   const payId = String(body.payId || ''), month = String(body.month || '');
-  if (!METHODS[method] || !PAY_ID.test(payId) || !MONTH_OK.test(month) || String(body.sig || '') !== signPay(b.id, payId, month, ids, method)) throw new HttpError(400, 'Please upload your receipt.');
-  const list = picked(c, ids);
-  const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(b), month, false);
+  if (!METHODS[method] || !PAY_ID.test(payId) || !MONTH_OK.test(month) || String(body.sig || '') !== signPay(b.id, payId, month, ids, method, keys)) throw new HttpError(400, 'Please upload your receipt.');
+  const list = picked(c, ids, keys), rent = rentPicked(c.rent, keys);
+  const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(b, ids.length > 0, keys.length > 0), month, false);
   const files = folderId ? ((await (await dg(`${DRIVE_API}/files?q=${encodeURIComponent(`'${folderId}' in parents and trashed=false`)}&fields=files(id)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`, tok)).json()).files || []) : [];
   if (!files.length) throw new HttpError(400, 'Please upload your receipt.');
   const [prop, contact] = await Promise.all([b.propertyId ? getDoc(c.k, `properties/${b.propertyId}`) : null,
     getDoc(c.k, b.tenantId ? `tenants/${b.tenantId}/private/contact` : `offlineBookings/${b.id}/private/contact`).catch(() => null)]);
-  const state = prop?.state || prop?.info?.state || '', amount = r2(list.reduce((a, x) => a + x.amount, 0));
+  const state = prop?.state || prop?.info?.state || '', util = r2(list.reduce((a, x) => a + x.amount, 0)), rentAmt = r2(rent.reduce((a, x) => a + x.amount, 0));
+  const amount = r2(util + rentAmt);
   // 7 Dec 2026: which bank account the tenant says they paid into (body.account = its place in the list they were shown)
   let to = '';
   if (method === 'bank') {
@@ -153,15 +196,23 @@ export async function billPaid(b, body) {
   const guest = String(contact?.name || '').trim().slice(0, 120);
   // Same layout as purposeText() in the PMS: "Utilities RM 94.00:" then each line numbered with its dates
   const lines = list.flatMap(x => x.bill.lines);
-  const purpose = [`Utilities ${money(amount)}:`, ...lines.map((l, i) => `${i + 1}. ${KINDS[l.kind] || l.kind} ${dmy(l.from)} - ${dmy(l.to)} · ${money(l.amount)}`),
+  // 15 Dec 2026: rent months first ("Rental RM 1800.00:" and one line per month), then the utilities as before
+  const purpose = [...(rent.length ? [`Rental ${money(rentAmt)}:`, ...rent.map((x, i) => `${i + 1}. ${x.month.label} ${dmy(x.month.from)} - ${dmy(x.month.to)} · ${money(x.amount)}`)] : []),
+    ...(list.length ? [`Utilities ${money(util)}:`, ...lines.map((l, i) => `${i + 1}. ${KINDS[l.kind] || l.kind} ${dmy(l.from)} - ${dmy(l.to)} · ${money(l.amount)}`)] : []),
     `Paid by ${method === 'qr' ? 'QR' : 'bank transfer' + to} on the tenant portal`].join('\n').slice(0, 1000);
+  // The payment's lines: one Rental line per month (forMonth = its lease month key) and the month's agent commission as a
+  // Charges line, then an EMPTY Utilities part for the bills (Checked links them, OfflinePayments.vue checkTenantBills)
+  const parts = [...rent.flatMap(x => x.parts), ...(list.length ? [{ type: 'utilities', amount: util, bills: [] }] : [])];
+  const kind = list.length && rent.length ? 'rentalUtilities' : rent.length ? 'rental' : 'utilities';
+  const paidWhat = [rent.length ? (rent.length === 1 ? `rent for ${rent[0].month.label}` : `rent for ${rent.length} months`) : '', list.length ? (list.length === 1 ? 'a utility bill' : list.length + ' utility bills') : ''].filter(Boolean).join(' and ');
   await commit(c.k, [
-    { path: `offlinePayments/${payId}`, exists: false, now: ['createdAt'], data: { ...(state ? { state } : {}), kind: 'utilities', source: 'tenantPortal', date: myDay(), amount,
+    { path: `offlinePayments/${payId}`, exists: false, now: ['createdAt'], data: { ...(state ? { state } : {}), kind, source: 'tenantPortal', date: myDay(), amount,
+      ...(rent.length ? { forMonth: rent[0].month.key, tenantRent: rent.map(x => ({ key: x.month.key, amount: x.amount })) } : {}),
       bookingId: b.id, bookingNo: b.bookingNo || '', propertyId: b.propertyId || '', propertyName: b.propertyName || '', unitCode: b.unitCode || '', guest,
       purpose, mode: METHODS[method], bankRef: '', docsLink: `https://drive.google.com/drive/folders/${folderId}`, remarks: '', status: 'Pending', verifiedByName: '', verifiedDate: '',
-      parts: [{ type: 'utilities', amount, bills: [] }], billIds: [], tenantBills: list.map(x => ({ billId: x.bill.id, amount: x.amount })),
+      parts, billIds: [], ...(list.length ? { tenantBills: list.map(x => ({ billId: x.bill.id, amount: x.amount })) } : {}),
       createdBy: '', submittedByName: 'Tenant portal' } },
-    note('finance', `Utility bill receipt to check: ${b.unitCode || ''}`.trim(), `${guest || 'A tenant'} (booking ${b.bookingNo || ''}) paid ${money(amount)} for ${list.length === 1 ? 'a utility bill' : list.length + ' utility bills'} by ${method === 'qr' ? 'QR' : 'bank transfer' + to}. Check it on Offline Payments; setting it to Checked marks the bills paid.`, payId, '/Finance/offline-payments')]);
+    note('finance', `${rent.length ? (list.length ? 'Rent and utility' : 'Rent') : 'Utility bill'} receipt to check: ${b.unitCode || ''}`.trim(), `${guest || 'A tenant'} (booking ${b.bookingNo || ''}) paid ${money(amount)} for ${paidWhat} by ${method === 'qr' ? 'QR' : 'bank transfer' + to}. Check it on Offline Payments; setting it to Checked marks ${rent.length && !list.length ? 'the rent' : rent.length ? 'the rent and the bills' : 'the bills'} paid.`, payId, '/Finance/offline-payments')]);
 }
 
 // ---------- one bill's page (7 Dec 2026): its lines, its payments and its files ----------
@@ -181,7 +232,7 @@ export async function billDetail(b, body) {
   const linked = x.paymentIds.length ? c.pays.filter(p => x.paymentIds.includes(p.id)) : [];
   const partOf = p => r2((Array.isArray(p.parts) ? p.parts : []).filter(t => t?.type === 'utilities').flatMap(t => t.bills || []).filter(t => t?.billId === x.id).reduce((a, t) => a + (Number(t.amount) || 0), 0));
   const payments = [
-    ...linked.map(p => ({ date: p.date || '', amount: partOf(p), mode: p.mode || '', status: PAY_TEXT[p.status] || p.status || '' })),
+    ...linked.map(p => ({ date: p.date || '', amount: partOf(p), mode: p.mode || '', status: PAY_TEXT[p.status] || p.status || '', receiptNo: p.status === 'Checked' ? p.receiptNo || '' : '' })),
     ...c.waiting.filter(p => p.tenantBills.some(t => t.billId === x.id)).map(p => ({ date: p.date || '', mode: p.mode || '', status: 'Being checked',
       amount: billPart(p, x.id) })),
     ...c.rejected.filter(p => p.tenantBills.some(t => t.billId === x.id)).map(p => ({ date: p.date || '', mode: p.mode || '', status: 'Rejected',
@@ -197,5 +248,12 @@ export async function billDetail(b, body) {
           url: `/api/file?k=bill&id=${encodeURIComponent(x.id)}&f=${encodeURIComponent(f.id)}&e=${exp}&s=${signFile(x.id, f.id, exp)}` }));
     } catch (e) { console.error('[tenant bills] files', e.message); filesError = 'The attachments could not be loaded just now. Please try again later.'; }
   }
-  return { bill: { ...shown(c, x), payments, files, filesError } };
+  // 15 Dec 2026: the RC receipts of the Checked payments on this bill
+  const receipts = await receiptList(c.k, linked.filter(p => p.status === 'Checked').map(p => p.receiptNo)).catch(() => []);
+  return { bill: { ...shown(c, x), payments, files, filesError, receipts } };
 }
+
+// ---------- rent (15 Dec 2026): one month's page, its invoice, and any receipt of this booking (api/_rent.js) ----------
+export async function rentMonthInfo(b, body) { const c = await ctx(b); return rentMonth(c.k, b, c.pays, body); }
+export async function rentInvoiceInfo(b, body) { const c = await ctx(b); return rentInvoice(c.k, b, c.pays, body); }
+export async function receiptInfo(b, body) { const c = await ctx(b); return receiptValues(c.k, c.pays, body); }

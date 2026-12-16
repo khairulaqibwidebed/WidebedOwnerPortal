@@ -50,6 +50,17 @@
           </div>
         </section>
 
+        <!-- 15 Dec 2026: the RC receipts the PMS made when Accounting checked the payments -->
+        <section class="card pad" v-if="b.receipts && b.receipts.length">
+          <b class="sec">Receipts</b>
+          <div class="file" v-for="r in b.receipts" :key="r.no">
+            <span class="bubble sm rc">RC</span>
+            <div><b>{{ r.no }}</b><span class="soft small">{{ r.amount }}{{ r.date ? ' · paid ' + r.date : '' }}</span></div>
+            <button type="button" class="btn line sm" :disabled="busy === r.no" @click="openReceipt(r.no)">{{ busy === r.no ? 'Opening…' : 'View' }}</button>
+          </div>
+          <p class="err small" v-if="pdfError">{{ pdfError }}</p>
+        </section>
+
         <section class="card pad" v-if="b.payments.length">
           <b class="sec">Payments</b>
           <div class="kv" v-for="(p, i) in b.payments" :key="i"><span>{{ dmy(p.date) }}{{ p.mode ? ' · ' + p.mode : '' }}<span class="tag sm" :class="p.status === 'Paid' ? 'green' : p.status === 'Rejected' ? 'coral' : 'amber'">{{ p.status }}</span><small class="pay-why" v-if="p.reason">{{ p.reason }}</small></span><span class="num">{{ rm(p.amount) }}</span></div>
@@ -75,7 +86,7 @@ const short = (d, withYear) => (isDay(d) ? `${+d.slice(8, 10)} ${MON[+d.slice(5,
 
 export default {
   components: { Loader, Viewer },
-  data() { return { loading: true, error: '', b: null, view: null, rm, dmy }; },
+  data() { return { loading: true, error: '', b: null, view: null, busy: '', pdfError: '', rm, dmy }; },
   computed: {
     pics() { return (this.b?.files || []).filter(f => /^image\//.test(f.mimeType)); },
     docs() { return (this.b?.files || []).filter(f => !/^image\//.test(f.mimeType)); },
@@ -101,6 +112,18 @@ export default {
       const items = list.map(x => ({ name: x.name, mimeType: x.mimeType, url: /^image\//.test(x.mimeType) ? x.url + '&w=1600' : x.url, download: x.url + '&dl=1' }));
       this.view = { items, start: Math.max(0, list.findIndex(x => x.id === f.id)) };
     },
+    // 15 Dec 2026: an RC receipt, drawn here from the values the PMS printed (lib/receipt-pdf.js), in the Viewer
+    async openReceipt(no) {
+      this.busy = no; this.pdfError = '';
+      try {
+        const [r, pdf] = await Promise.all([tcall('receipt', { no }), import('@/lib/receipt-pdf.js')]);
+        const url = URL.createObjectURL(new Blob([await pdf.buildReceiptPdf(r.values)], { type: 'application/pdf' }));
+        this.view = { items: [{ name: `Receipt ${no}.pdf`, mimeType: 'application/pdf', url }], start: 0 };
+      } catch (e) {
+        if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } });
+        this.pdfError = `The receipt could not be opened just now: ${e.message || e}`;
+      } finally { this.busy = ''; }
+    },
     typeOf(f) { return f.mimeType === 'application/pdf' ? 'PDF' : /^video\//.test(f.mimeType) ? 'Video' : (f.name.split('.').pop() || 'File').toUpperCase(); },
     sizeOf(n) { return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; },
     async load() {
@@ -115,6 +138,7 @@ export default {
       try {
         const n = (await tcall('bill', { billId: this.$route.params.id })).bill;
         const key = x => JSON.stringify({ ...x, files: x.files.map(f => f.id) });
+        if (this.busy) return;
         if (key(n) !== key(this.b)) this.b = n;
       } catch { /* signed out, removed or offline: the next full load handles it */ }
     }
@@ -123,6 +147,7 @@ export default {
 </script>
 
 <style scoped>
+.bubble.rc { font-size: 12px; font-weight: 800; }
 .pay-why { display: block; margin-top: 2px; color: var(--bad); font-size: 12.5px; }
 .sum { display: grid; gap: 14px; }
 .sum-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
