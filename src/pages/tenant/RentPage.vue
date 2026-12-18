@@ -1,5 +1,5 @@
 <template>
-  <div class="stack lg">
+  <div class="stack lg" @click.capture="holdLinks">
     <!-- One rent month on its own page (/t/rent/:key, 15 Dec 2026, Khairul; mockup G). Same layout as a utility bill's page:
          what is due, the charges, the payments, the RC receipts (made by the PMS when Accounting set a payment to Checked) and,
          for this month (and next month once its bill shows), the invoice (api/_rent.js; the PDF is drawn here, lib/invoice-pdf.js). -->
@@ -7,7 +7,7 @@
       <router-link to="/t/bills" class="back"><span v-html="icon('chevl', 20)"></span>Bills</router-link>
       <div v-if="m"><span class="bl-k">Rental</span><h1 class="hi">{{ m.label }}<span class="of" v-if="last"> of {{ last }}</span></h1><p class="soft">{{ range(m.from, m.to) }} · {{ term }}</p></div>
     </div>
-    <Loader :loading="loading" :error="error" :count="3" :rows="3" @retry="load">
+    <Loader :loading="loading && !demo" :error="demo ? '' : error" :count="3" :rows="3" @retry="load">
       <div v-if="m" class="stack">
         <section class="card pad sum">
           <div class="sum-top">
@@ -25,8 +25,8 @@
           <p class="err small" v-if="m.rejected">Your receipt for {{ rm(m.rejected.amount) }} was not accepted{{ m.rejected.reason ? ': ' + m.rejected.reason : '.' }}<br>Please pay again or send the correct receipt.</p>
           <!-- 15 Dec 2026 (mockup H): Pay and the invoice side by side in this card -->
           <div class="acts" v-if="m.canPay || m.invoice">
-            <button type="button" class="btn" v-if="m.canPay" @click="$router.push({ path: '/t/bills', query: { payRent: m.key } })">Pay {{ rm(m.toPay) }}</button>
-            <button type="button" class="btn line" v-if="m.invoice" :disabled="busy === 'inv'" @click="openInvoice"><span v-html="icon('doc', 18)"></span>{{ busy === 'inv' ? 'Making…' : 'Invoice' }}</button>
+            <button type="button" class="btn" v-if="m.canPay" @click="!demo && $router.push({ path: '/t/bills', query: { payRent: m.key } })">Pay {{ rm(m.toPay) }}</button>
+            <button type="button" class="btn line" data-tour="invoice" v-if="m.invoice" :disabled="busy === 'inv'" @click="openInvoice"><span v-html="icon('doc', 18)"></span>{{ busy === 'inv' ? 'Making…' : 'Invoice' }}</button>
           </div>
         </section>
 
@@ -69,6 +69,8 @@ import { tcall } from '@/lib/tenant.js';
 import { live } from '@/lib/live.js';
 import { rm, dmy } from '@/lib/format.js';
 import { icon } from '@/lib/icons.js';
+import { demoing } from '@/lib/tour.js';
+import { sampleBills, SAMPLE_RENT_PATH } from '@/data/sample-bills.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const isDay = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
@@ -76,10 +78,20 @@ const short = (d, withYear) => (isDay(d) ? `${+d.slice(8, 10)} ${MON[+d.slice(5,
 
 export default {
   components: { Loader, Viewer },
-  data() { return { loading: true, error: '', m: null, term: '', last: 0, view: null, busy: '', pdfError: '', rm, dmy }; },
+  data() { return { loading: true, error: '', real: null, realTerm: '', realLast: 0, view: null, busy: '', pdfError: '', rm, dmy }; },
   computed: {
+    demo: () => demoing(),
+    // The tutorial's sample month (/t/rent/sample) instead of a real one
+    sample() { return this.demo ? sampleBills().rent : null; },
+    m() { return this.sample ? this.sample.months[0] : this.real; },
+    term() { return this.sample ? this.sample.term : this.realTerm; },
+    last() { return this.sample ? 0 : this.realLast; },
     stateText() { const m = this.m; return { paid: 'Paid', checking: 'Being checked', late: 'Late', due: 'Due', upcoming: 'Not due yet' }[m.state] || ''; },
     chip() { return { paid: 'green', checking: 'amber', late: 'red' }[this.m.state] || 'coral'; }
+  },
+  watch: {
+    // The tutorial ended on the sample month: there is nothing real to show here
+    demo(on) { if (!on && this.$route.path === SAMPLE_RENT_PATH) this.$router.replace('/t/bills'); }
   },
   mounted() {
     this.load();
@@ -91,16 +103,21 @@ export default {
     range(a, b) { if (!isDay(a) || !isDay(b)) return short(a || b, true); return `${short(a, a.slice(0, 4) !== b.slice(0, 4))} – ${short(b, true)}`; },
     long(d) { return short(d, true); },
     lineIcon(k) { return { rent: 'door', deposit: 'shield', commission: 'user' }[k] || 'doc'; },
-    apply(r) { this.m = r.month; this.term = r.term; this.last = r.last; },
+    apply(r) { this.real = r.month; this.realTerm = r.term; this.realLast = r.last; },
+    holdLinks(e) { if (this.demo && e.target.closest('a')) e.preventDefault(); },
     async load() {
+      if (this.$route.path === SAMPLE_RENT_PATH) {       // never asked of the server
+        if (!this.demo) this.$router.replace('/t/bills');
+        return;
+      }
       this.loading = true; this.error = '';
       try { this.apply(await tcall('rentMonth', { key: this.$route.params.key })); }
       catch (e) { if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } }); this.error = e.message; }
       finally { this.loading = false; }
     },
     async quiet() {
-      if (this.loading || !this.m || this.busy) return;
-      try { const r = await tcall('rentMonth', { key: this.$route.params.key }); if (JSON.stringify(r.month) !== JSON.stringify(this.m)) this.apply(r); }
+      if (this.loading || !this.real || this.busy) return;
+      try { const r = await tcall('rentMonth', { key: this.$route.params.key }); if (JSON.stringify(r.month) !== JSON.stringify(this.real)) this.apply(r); }
       catch { /* signed out or offline: the next full load handles it */ }
     },
     // A PDF made here opens in the Viewer (Download saves it with its name)
@@ -111,6 +128,7 @@ export default {
     },
     closeView() { if (this.view) URL.revokeObjectURL(this.view.url); this.view = null; },
     async openInvoice() {
+      if (this.demo) return;
       this.busy = 'inv'; this.pdfError = '';
       try {
         const [r, pdf] = await Promise.all([tcall('rentInvoice', { key: this.m.key }), import('@/lib/invoice-pdf.js')]);
@@ -122,6 +140,7 @@ export default {
       } finally { this.busy = ''; }
     },
     async openReceipt(no) {
+      if (this.demo) return;
       this.busy = no; this.pdfError = '';
       try {
         const [r, pdf] = await Promise.all([tcall('receipt', { no }), import('@/lib/receipt-pdf.js')]);

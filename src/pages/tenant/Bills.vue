@@ -1,10 +1,11 @@
 <template>
-  <div class="stack lg">
+  <!-- During a tutorial the bills are made up: their links and downloads do nothing -->
+  <div class="stack lg" @click.capture="holdLinks">
     <!-- Tenant portal, Utility bills (api/tenant.js -> api/_bills.js, 7 Dec 2026). The bills Operations save on this booking in the
          PMS show here at once. The tenant pays by QR or bank transfer (no payment gateway) and uploads the receipt: it goes to
          Accounting as a Pending offline payment, and the bill turns Paid only when Accounting set that payment to Checked. -->
     <div class="page-head" v-if="!paying"><h1 class="hi">Bills</h1><p class="soft">{{ info?.rent ? 'Your rent, electricity, water, sewerage and internet bills.' : 'Your electricity, water, sewerage and internet bills.' }}</p></div>
-    <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
+    <Loader :loading="loading && !demo" :error="demo ? '' : error" :count="2" :rows="3" @retry="load">
       <div v-if="info" class="stack">
         <div v-if="msg" class="ok pop" role="status">✓ {{ msg }}</div>
 
@@ -13,13 +14,13 @@
           <section class="card pad due" v-if="info.toPay > 0">
             <div><p class="soft">To pay</p><div class="amount num">{{ rm(info.toPay) }}</div>
               <p class="soft small">{{ dueCount === 1 ? '1 bill' : dueCount + ' bills' }} not paid yet</p></div>
-            <button type="button" class="btn" @click="startPay"><span v-html="icon('pay', 20)"></span>Pay bills</button>
+            <button type="button" class="btn" data-tour="pay" @click="startPay"><span v-html="icon('pay', 20)"></span>Pay bills</button>
           </section>
 
           <!-- 15 Dec 2026 (Khairul, mockup G): To pay = bills and rent months that need paying or are being checked; Paid = the rest -->
           <div class="seg" role="tablist" aria-label="Bills" v-if="paidCount">
-            <button type="button" role="tab" :class="{ on: tab === 'open' }" :aria-selected="String(tab === 'open')" @click="tab = 'open'">To pay ({{ openCount }})</button>
-            <button type="button" role="tab" :class="{ on: tab === 'paid' }" :aria-selected="String(tab === 'paid')" @click="tab = 'paid'">Paid ({{ paidCount }})</button>
+            <button type="button" role="tab" data-tour="tab-open" :class="{ on: tab === 'open' }" :aria-selected="String(tab === 'open')" @click="tab = 'open'">To pay ({{ openCount }})</button>
+            <button type="button" role="tab" data-tour="tab-paid" :class="{ on: tab === 'paid' }" :aria-selected="String(tab === 'paid')" @click="tab = 'paid'">Paid ({{ paidCount }})</button>
           </div>
 
           <div class="card empty" v-if="!info.bills.length && !rentMonths.length">
@@ -106,11 +107,11 @@
         <template v-else>
           <!-- step-head: white while it sits on the dark photo (lib/band.js) -->
           <div class="step-head stack" style="gap: 8px">
-            <button type="button" class="back" @click="stopPay"><span v-html="icon('chevl', 20)"></span>Bills</button>
+            <button type="button" class="back" data-tour="pay-back" @click="stopPay"><span v-html="icon('chevl', 20)"></span>Bills</button>
             <div><h1 class="hi">Pay your bills</h1><p class="soft">Tick the bills you are paying.</p></div>
           </div>
 
-          <div class="stack" style="gap: 10px">
+          <div class="stack" data-tour="pay-list" style="gap: 10px">
             <!-- 15 Dec 2026: rent months (oldest first: ticking a month ticks the earlier ones, unticking one unticks the later ones) -->
             <button v-for="m in rentPayable" :key="'r' + m.key" type="button" class="choice" :class="{ on: rentPick[m.key] }" :aria-pressed="String(!!rentPick[m.key])" :disabled="up.busy" @click="toggleRent(m)">
               <span class="bubble sm rent" v-html="icon('door', 20)"></span>
@@ -213,6 +214,8 @@ import Viewer from '@/components/Viewer.vue';
 import { tcall, tenant } from '@/lib/tenant.js';
 import { live } from '@/lib/live.js';
 import { rm } from '@/lib/format.js';
+import { demoing } from '@/lib/tour.js';
+import { sampleBills } from '@/data/sample-bills.js';
 import { icon } from '@/lib/icons.js';
 
 const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -223,13 +226,20 @@ const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
 
 export default {
   components: { Loader, PayMethodSheet, Viewer },
-  data() { return { loading: true, error: '', info: null, msg: '', paying: false, pick: {}, rentPick: {}, tab: 'open', rcView: null, rcBusy: '', rcError: '', method: '', acct: 0, abDir: 'ab-next', copied: '', sheet: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
+  data() { return { loading: true, error: '', real: null, msg: '', paying: false, pick: {}, rentPick: {}, tab: 'open', rcView: null, rcBusy: '', rcError: '', method: '', acct: 0, abDir: 'ab-next', copied: '', sheet: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
   // The account box slides the way the picked tile is (a later bank from the right, an earlier one from the left)
   watch: {
+    // A tutorial starting or ending swaps between the sample and the tenant's own bills: start from the list, nothing picked
+    demo() {
+      this.stopPay(); Object.assign(this, { tab: 'open', msg: '', pick: {}, rentPick: {}, method: '', acct: 0 });
+    },
     acct(n, o) { this.abDir = n >= o ? 'ab-next' : 'ab-prev'; }
 
   },
   computed: {
+    demo: () => demoing(),
+    // What the page shows: the tenant's bills, or the sample ones while a tutorial runs
+    info() { return this.demo ? sampleBills() : this.real; },
     payable() { return (this.info?.bills || []).filter(b => b.canPay); },
     picked() { return this.payable.filter(b => this.pick[b.id]); },
     // 15 Dec 2026: rent months (api/_rent.js). rentPayable = what may be paid now (the months shown), oldest first.
@@ -321,7 +331,9 @@ export default {
     dayLong(d) { return short(d, true); },
     short(d) { return short(d, String(d || '').slice(0, 4) !== String(new Date().getFullYear())); },
     // 15 Dec 2026: an RC receipt from the Paid tab, drawn from the values the PMS printed (lib/receipt-pdf.js)
+    holdLinks(e) { if (this.demo && e.target.closest('a')) e.preventDefault(); },
     async openReceipt(no) {
+      if (this.demo) return;
       this.rcBusy = no; this.rcError = '';
       try {
         const [r, pdf] = await Promise.all([tcall('receipt', { no }), import('@/lib/receipt-pdf.js')]);
@@ -358,7 +370,8 @@ export default {
     statusText(b) { return b.status === 'paid' ? 'Paid' : b.waiting > 0 && !b.canPay ? 'Being checked' : b.status === 'partly' ? `${rm(b.left)} left` : 'Unpaid'; },
     chipOf(b) { return b.status === 'paid' ? 'green' : b.waiting > 0 && !b.canPay ? 'amber' : 'coral'; },
     apply(info) {
-      this.info = info;
+      this.real = info;
+      if (this.demo) return;               // the sample is on screen: leave its ticks and tabs alone
       if (this.paying && !this.payable.length && !(info.rent?.months || []).some(m => m.canPay)) this.stopPay();
       for (const id of Object.keys(this.pick)) if (!this.payable.some(b => b.id === id)) delete this.pick[id];
       // A rent month no longer payable drops out, and with it every later one (they are paid in order)
@@ -385,8 +398,8 @@ export default {
     },
     // A quiet refresh never takes away a receipt the tenant is sending
     async quiet() {
-      if (this.loading || this.up.busy || !this.info) return;
-      try { const info = await tcall('bills'); if (JSON.stringify(info) !== JSON.stringify(this.info)) this.apply(info); }
+      if (this.loading || this.up.busy || !this.real) return;
+      try { const info = await tcall('bills'); if (JSON.stringify(info) !== JSON.stringify(this.real)) this.apply(info); }
       catch { /* signed out or offline: the next full load handles it */ }
     },
     startPay() {
@@ -415,7 +428,7 @@ export default {
     },
     // The receipt goes straight to Drive (the server opens the upload), then the payment is recorded for Accounting
     async sendReceipt() {
-      const u = this.up, file = u.file; if (!file || u.busy) return;
+      const u = this.up, file = u.file; if (!file || u.busy || this.demo) return;
       const billIds = this.picked.map(b => b.id), rentKeys = this.rentPicked.map(m => m.key), method = this.method, amount = this.total, account = this.acct;
       if (!billIds.length && !rentKeys.length) return (u.error = 'Tick at least one bill or rent month to pay.');
       u.error = ''; u.busy = true;

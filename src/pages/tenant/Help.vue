@@ -3,6 +3,8 @@
   <div class="stack lg help-page">
     <div class="page-head center"><h1 class="hi">How can we help?</h1><p class="soft">Answers to common questions about your stay.</p></div>
 
+    <TutorialEntry to="/t/tutorials" />
+
     <div class="help-tools">
       <label class="hs-bar">
         <span class="ic" v-html="icon('search', 21)"></span>
@@ -42,6 +44,7 @@
 </template>
 <script>
 import { icon } from '@/lib/icons.js';
+import TutorialEntry from '@/components/tour/TutorialEntry.vue';
 const FAQ = [
   { title: 'Getting in', icon: 'key', items: [
     { q: 'Where is my door passcode?', a: 'On the My stay page. Tap “Show my code” to see it, and it hides again when you leave the page. Please keep it to yourself.' },
@@ -66,6 +69,7 @@ const FAQ = [
 ];
 const mq = typeof window !== 'undefined' ? window.matchMedia('(max-width: 640px)') : null;
 export default {
+  components: { TutorialEntry },
   data() { return { faq: FAQ, query: '', topic: 'all', opened: {}, phone: !!mq?.matches }; },
   computed: {
     topics() { return ['all', ...FAQ.map(g => g.title)]; },

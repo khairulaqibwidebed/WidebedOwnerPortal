@@ -1,6 +1,14 @@
 // Calls to the portal's own server functions (api/*.js). Every call carries the owner's sign-in token.
 import { auth } from '@/firebase.js';
 import { bump } from '@/lib/live.js';
+import { watch } from 'vue';
+import { ownerDemo } from '@/lib/tour.js';
+import { sampleOwner, SAMPLE_PHOTO } from '@/data/sample-owner.js';
+
+// A tutorial starting or ending: the open pages ask again, and get the sample or the real data
+watch(ownerDemo, () => bump());
+// Never answered or sent during a tutorial (the rest, such as the terms, goes to the server as usual)
+const NOT_IN_DEMO = new Set(['requestBooking', 'cancelBookingRequest', 'statement', 'slips']);
 
 // Lists the owner reads often are kept in this browser (per signed-in owner) so pages open straight away:
 // - younger than 10 seconds: used as they are (near-live, lib/live.js);
@@ -46,6 +54,11 @@ export async function refreshCalls() {
 }
 
 export async function call(action, body = {}) {
+  if (ownerDemo()) {
+    if (NOT_IN_DEMO.has(action)) throw new Error('This is a tutorial, so nothing is sent.');
+    const sample = sampleOwner(action);   // never kept in the browser
+    if (sample) return sample;
+  }
   if (CHANGES.has(action)) clearCalls();
   if (!KEEP.has(action)) return send(action, body);
   const k = `${auth.currentUser?.uid || ''}|${action}|${JSON.stringify(body)}`;
@@ -72,6 +85,7 @@ async function send(action, body) {
 }
 // Address of one photo, video or pay slip (kind 'ticket' | 'slip'). The token is short-lived and used only on this site.
 export async function fileUrl(kind, id, fileId) {
+  if (ownerDemo()) return SAMPLE_PHOTO;
   const t = await auth.currentUser.getIdToken();
   return `/api/file?k=${kind}&id=${encodeURIComponent(id)}&f=${encodeURIComponent(fileId)}&t=${encodeURIComponent(t)}`;
 }
