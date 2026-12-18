@@ -4,7 +4,7 @@
       <h1 class="hi">How to check in</h1>
       <p class="soft" v-if="steps.length > 1">Follow these in order</p>
     </div>
-    <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
+    <Loader :loading="loading && !demo" :error="demo ? '' : error" :count="2" :rows="3" @retry="load">
       <p class="card pad soft" v-if="!steps.length">There are no check-in instructions here yet. Widebed will send them to you before check-in.</p>
       <!-- 10 Dec 2026: a timeline, one numbered step after another, joined by a line -->
       <ol class="card pad ci-line" v-else>
@@ -38,19 +38,28 @@
 import Loader from '@/components/Loader.vue';
 import Viewer from '@/components/Viewer.vue';
 import { tcall } from '@/lib/tenant.js';
+import { demoing } from '@/lib/tour.js';
+import { sampleGuide } from '@/data/sample-checkin.js';
 
 export default {
   components: { Loader, Viewer },
-  data() { return { steps: [], loading: true, error: '', view: null }; },
+  data() { return { real: [], loading: true, error: '', view: null }; },
+  computed: {
+    demo: () => demoing(),
+    // The tutorial shows a sample guide: this property's own may not be written yet
+    steps() { return this.demo ? sampleGuide() : this.real; }
+  },
+  watch: { demo(on) { if (!on) this.load(); } },
   created() { this.load(); },
   methods: {
     async load() {
+      if (this.demo) return;
       this.loading = true; this.error = '';
-      try { this.steps = (await tcall('checkIn')).steps || []; }
+      try { this.real = (await tcall('checkIn')).steps || []; }
       catch (e) { if (e.signedOut) this.$router.replace('/login'); else this.error = e.message; }
       this.loading = false;
     },
-    open(items, start) { this.view = { items, start }; }
+    open(items, start) { if (!this.demo) this.view = { items, start }; }
   }
 };
 </script>

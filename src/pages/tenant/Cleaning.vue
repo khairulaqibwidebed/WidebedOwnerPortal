@@ -1,10 +1,11 @@
 <template>
-  <div class="stack lg">
+  <!-- During the tutorial the data is made up: nothing is sent, and its links do nothing -->
+  <div class="stack lg" @click.capture="holdLinks">
     <!-- Tenant portal, Cleaning (api/tenant.js -> api/_cleaning.js). Dec 2026: asked one question per screen. Rules, prices and payment logic unchanged. -->
     <!-- The title comes in with the page (inside the Loader): a new request opens on its own step title instead, so a title shown
          while loading would vanish the moment the answer arrives. Shown here only with an error. -->
-    <div class="page-head" v-if="error"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
-    <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
+    <div class="page-head" v-if="error && !demo"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
+    <Loader :loading="loading && !demo" :error="demo ? '' : error" :count="2" :rows="3" @retry="load">
       <div v-if="info" class="stack">
         <div class="page-head" v-if="!mode || !info.enabled"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
         <div v-if="msg" class="ok pop" role="status">✓ {{ msg }}</div>
@@ -188,22 +189,26 @@
 
             <!-- 2. Time -->
             <template v-if="cur === 'time'">
-              <button v-for="(s, i) in info.slots" :key="s.id" type="button" class="choice" :class="{ on: f.slotId === s.id }" :disabled="!(freeOf(f.date, s.id) > 0)" :aria-pressed="String(f.slotId === s.id)" @click="f.slotId = s.id">
-                <span class="bubble" :class="i === 0 ? '' : 'amber'" v-html="icon(i === 0 ? 'sun' : 'sunset')"></span>
-                <span><b>{{ s.label }}</b><span class="soft">{{ isCurrent(f.date, s.id) ? 'Your current time' : freeOf(f.date, s.id) > 0 ? (s.time || 'Available') : 'Full' }}</span></span>
-                <span class="tick" v-html="f.slotId === s.id ? icon('check', 16, 3) : ''"></span>
-              </button>
+              <div class="stack" data-tour="times">
+                <button v-for="(s, i) in info.slots" :key="s.id" type="button" class="choice" :class="{ on: f.slotId === s.id }" :disabled="!(freeOf(f.date, s.id) > 0)" :aria-pressed="String(f.slotId === s.id)" @click="f.slotId = s.id">
+                  <span class="bubble" :class="i === 0 ? '' : 'amber'" v-html="icon(i === 0 ? 'sun' : 'sunset')"></span>
+                  <span><b>{{ s.label }}</b><span class="soft">{{ isCurrent(f.date, s.id) ? 'Your current time' : freeOf(f.date, s.id) > 0 ? (s.time || 'Available') : 'Full' }}</span></span>
+                  <span class="tick" v-html="f.slotId === s.id ? icon('check', 16, 3) : ''"></span>
+                </button>
+              </div>
               <div class="note"><span v-html="icon('info', 20)"></span><span>You can change the day or time up to 24 hours before. Widebed confirms every cleaning.</span></div>
             </template>
 
             <!-- 3. Type (only when there is more than one) -->
             <template v-if="cur === 'type'">
-              <button v-for="(t, i) in info.types" :key="t.id" type="button" class="choice" :class="{ on: f.typeId === t.id }" :aria-pressed="String(f.typeId === t.id)" @click="f.typeId = t.id" style="align-items: flex-start">
-                <span class="bubble" v-html="icon(i === 0 ? 'broom' : 'sparkle')"></span>
-                <span style="flex: 1"><b>{{ t.label }}</b><span class="soft small" v-if="t.add">{{ t.add > 0 ? `Costs ${rm(t.add)} more than standard.` : `Costs ${rm(-t.add)} less than standard.` }}</span>
-                  <b class="num" style="color: var(--accent-ink); margin-top: 6px; font-size: 15px" v-if="info.pay && info.pay.amount != null">{{ rm(Math.max(0, Number(info.pay.amount) + (Number(t.add) || 0))) }}</b></span>
-                <span class="tick" v-html="f.typeId === t.id ? icon('check', 16, 3) : ''"></span>
-              </button>
+              <div class="stack" data-tour="types">
+                <button v-for="(t, i) in info.types" :key="t.id" type="button" class="choice" :class="{ on: f.typeId === t.id }" :aria-pressed="String(f.typeId === t.id)" @click="f.typeId = t.id" style="align-items: flex-start">
+                  <span class="bubble" v-html="icon(i === 0 ? 'broom' : 'sparkle')"></span>
+                  <span style="flex: 1"><b>{{ t.label }}</b><span class="soft small" v-if="t.add">{{ t.add > 0 ? `Costs ${rm(t.add)} more than standard.` : `Costs ${rm(-t.add)} less than standard.` }}</span>
+                    <b class="num" style="color: var(--accent-ink); margin-top: 6px; font-size: 15px" v-if="info.pay && info.pay.amount != null">{{ rm(Math.max(0, Number(info.pay.amount) + (Number(t.add) || 0))) }}</b></span>
+                  <span class="tick" v-html="f.typeId === t.id ? icon('check', 16, 3) : ''"></span>
+                </button>
+              </div>
             </template>
 
             <!-- 4. Check and send -->
@@ -281,6 +286,8 @@ import { tcall, tenant } from '@/lib/tenant.js';
 import { live } from '@/lib/live.js';
 import { keepDraft, takeDraft } from '@/lib/drafts.js';
 import { rm, dateTime } from '@/lib/format.js';
+import { scene } from '@/lib/tour.js';
+import { sampleCleaning } from '@/data/sample-cleaning.js';
 import { icon } from '@/lib/icons.js';
 import { shrink, within, put } from '@/lib/photo-upload.js';
 
@@ -297,8 +304,12 @@ const blankReview = () => ({ open: false, stars: 0, hover: 0, comment: '', photo
 
 export default {
   components: { Loader, ConfirmDialog, PayMethodSheet, Viewer },
-  data() { return { DOW, STARS, rv: blankReview(), view: null, loading: true, error: '', info: null, mode: '', f: blank(), page: 0, step: 0, busy: false, formErr: '', msg: '', ask: false, method: '', acct: 0, abDir: 'ab-next', copied: '', sheet: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
+  data() { return { DOW, STARS, rv: blankReview(), view: null, loading: true, error: '', real: null, mode: '', f: blank(), page: 0, step: 0, busy: false, formErr: '', msg: '', ask: false, method: '', acct: 0, abDir: 'ab-next', copied: '', sheet: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
   computed: {
+    scene: () => scene(),
+    demo() { return !!this.scene; },
+    // What the page shows: the tenant's cleaning, or the sample one while the tutorial runs
+    info() { return this.demo ? sampleCleaning(this.scene) : this.real; },
     // Price for the chosen type: the unit's base price + the type's price (never below RM0)
     chosenType() { return (this.info?.types || []).find(x => x.id === this.f.typeId) || null; },
     total() {
@@ -348,6 +359,7 @@ export default {
   },
   // The account box slides the way the picked tile is (a later bank from the right, an earlier one from the left)
   watch: {
+    scene: { immediate: true, handler(now, before) { if (now) this.showScene(now); else if (before) this.endScene(); } },
     acct(n, o) { this.abDir = n >= o ? 'ab-next' : 'ab-prev'; },
     // The cleaning can no longer be reviewed (sent from another device, or a new request): the popup closes
     'r.canReview'(ok) { if (!ok && this.rv.open) { this.rv.busy = false; this.closeReview(); } }
@@ -355,7 +367,7 @@ export default {
   },
   mounted() {
     // The choices and the step are kept over a reload (lib/drafts.js). The payment screenshot is not.
-    this.dropDraft = keepDraft('cleaning', () => (this.mode && !this.busy && this.f.date ? { mode: this.mode, step: this.step, f: { ...this.f } } : null), () => this.busy || this.up.busy);
+    this.dropDraft = keepDraft('cleaning', () => (!this.demo && this.mode && !this.busy && this.f.date ? { mode: this.mode, step: this.step, f: { ...this.f } } : null), () => this.busy || this.up.busy);
     this.load();
     // Near-live: after every live check (about every 10 s) the cleaning is asked for again quietly (lib/live.js)
     this.$watch(() => live.at, () => this.quiet());
@@ -380,8 +392,25 @@ export default {
     isCurrent(d, s) { const r = this.r; return this.mode === 'change' && !!r && ['pending', 'assigned'].includes(r.status) && r.date === d && r.slotId === s; },
     freeOf(d, s) { return this.isCurrent(d, s) ? 0 : this.free[d]?.[s] || 0; },
     pickDay(d) { this.f.date = d; if (!(this.freeOf(d, this.f.slotId) > 0)) this.f.slotId = ''; },
+    // The tutorial fills in the form and opens each step's screen itself, so Next and Back both work
+    showScene(name) {
+      Object.assign(this, { formErr: '', msg: '', ask: false, sheet: false, mode: '', step: 0, page: 0, acct: 0, method: name === 'pay' ? 'qr' : '' });
+      this.rv = blankReview(); this.f = blank();
+      if (!['day', 'time', 'type', 'send'].includes(name)) return;
+      this.mode = 'new';
+      this.f = { ...blank(), date: this.pickable[0], slotId: 'am', typeId: 'std' };
+      this.page = this.months.indexOf(this.f.date.slice(0, 7));
+      this.step = this.steps.indexOf(name === 'send' ? 'confirm' : name);
+    },
+    // Back to the tenant's own cleaning
+    endScene() {
+      Object.assign(this, { mode: '', step: 0, page: 0, acct: 0, method: '', f: blank() });
+      if (this.real) this.apply(this.real);
+    },
+    holdLinks(e) { if (this.demo && e.target.closest('a')) e.preventDefault(); },
     apply(info) {
-      this.info = info;
+      this.real = info;
+      if (this.demo) return;               // the sample is on screen: leave it as it is
       // The booking steps open only after Book a cleaning (and stay open over a quiet refresh)
       this.mode = info.enabled && info.canNew && this.mode === 'new' ? 'new' : '';
       this.f = blank(); this.page = 0; this.step = 0;
@@ -394,7 +423,7 @@ export default {
     },
     async load() {
       this.loading = true; this.error = '';
-      try { this.apply(await tcall('cleaning')); this.putBack(takeDraft('cleaning')); }
+      try { this.apply(await tcall('cleaning')); if (!this.demo) this.putBack(takeDraft('cleaning')); }
       catch (e) { if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } }); this.error = e.message; }
       finally { this.loading = false; }
     },
@@ -418,21 +447,23 @@ export default {
     // only the data under the form changes (free days, status), and a day or time that was just taken is cleared with a note.
     // Otherwise the page redraws as on opening.
     async quiet() {
-      if (this.loading || this.busy || this.up.busy || !this.info) return;
+      if (this.loading || this.busy || this.up.busy || !this.real) return;
       try {
         const info = await tcall('cleaning');
-        if (JSON.stringify(info) === JSON.stringify(this.info)) return;
+        if (JSON.stringify(info) === JSON.stringify(this.real)) return;
+        if (this.demo) return this.apply(info);
         const doing = this.ask || this.up.file || this.rv.open || this.rv.busy || (this.mode && (this.step > 0 || this.f.date || this.f.slotId || this.mode === 'change'));
         if (!doing) return this.apply(info);
-        this.info = info;
+        this.real = info;
         if (this.mode && this.f.date && !this.pickable.includes(this.f.date)) { this.f.date = ''; this.f.slotId = ''; this.step = 0; this.formErr = 'The day you picked was just taken. Please choose another.'; }
         else if (this.mode && this.f.slotId && !(this.freeOf(this.f.date, this.f.slotId) > 0)) { this.f.slotId = ''; this.step = Math.min(this.step, this.steps.indexOf('time')); this.formErr = 'The time you picked was just taken. Please choose another.'; }
       } catch { /* signed out or offline: the next full load handles it */ }
     },
-    startChange() { this.f = blank(); this.page = 0; this.step = 0; this.formErr = ''; this.msg = ''; this.mode = 'change'; },
+    startChange() { if (this.demo) return; this.f = blank(); this.page = 0; this.step = 0; this.formErr = ''; this.msg = ''; this.mode = 'change'; },
     next() { this.formErr = ''; if (this.canNext) { this.step = Math.min(this.step + 1, this.steps.length - 1); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
-    prev() { this.formErr = ''; if (this.step > 0) this.step--; else { this.mode = ''; window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+    prev() { if (this.demo) return; this.formErr = ''; if (this.step > 0) this.step--; else { this.mode = ''; window.scrollTo({ top: 0, behavior: 'smooth' }); } },
     startNew() {
+      if (this.demo) return;
       this.f = blank(); if (this.info.types?.length === 1) this.f.typeId = this.info.types[0].id;
       this.page = 0; this.step = 0; this.formErr = ''; this.msg = ''; this.mode = 'new';
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -465,6 +496,7 @@ export default {
       } finally { this.busy = false; }
     },
     send() {
+      if (this.demo) return;
       const f = this.f;
       if (!f.date) return (this.formErr = 'Please choose a day.');
       if (!f.slotId) return (this.formErr = 'Please choose a time.');
@@ -480,7 +512,7 @@ export default {
       this.view = { items: list.map((f, n) => ({ name: 'Photo ' + (n + 1), mimeType: 'image/jpeg', url: f.url + '&w=1600', download: f.url + '&dl=1' })), start: i };
     },
     // The popup keeps what was typed if it is closed and opened again (until the page is left or the review is sent)
-    openReview() { this.rv.open = true; this.rv.error = ''; document.body.style.overflow = 'hidden'; this.$nextTick(() => { const b = this.$refs.firstStar; (Array.isArray(b) ? b[0] : b)?.focus?.(); }); },
+    openReview() { if (this.demo) return; this.rv.open = true; this.rv.error = ''; document.body.style.overflow = 'hidden'; this.$nextTick(() => { const b = this.$refs.firstStar; (Array.isArray(b) ? b[0] : b)?.focus?.(); }); },
     closeReview() { if (this.rv.busy) return; this.rv.open = false; this.rv.hover = 0; document.body.style.overflow = ''; },
     clearShots() { this.rv.photos.forEach(p => URL.revokeObjectURL(p.url)); this.rv.photos = []; this.rv.folder = null; },
     pickShots(e) {
@@ -525,7 +557,7 @@ export default {
         rv.error = e.message; if (e.status === 409) this.load();
       } finally { bar.stop(); rv.busy = false; }
     },
-    async cancel() { await this.run('cleaningCancel', {}, 'Cleaning cancelled.'); this.ask = false; },
+    async cancel() { if (this.demo) return; await this.run('cleaningCancel', {}, 'Cleaning cancelled.'); this.ask = false; },
     // Keep the picked screenshot (with a preview) until Confirm payment
     pickSlip(e) {
       const file = e.target.files?.[0]; e.target.value = '';
@@ -546,7 +578,7 @@ export default {
     },
     // 7 Dec 2026: an accepted cleaning not paid yet switches to cash (api/_cleaning.js cleaningCash)
     async payCash() {
-      if (this.busy || this.up.busy) return;
+      if (this.busy || this.up.busy || this.demo) return;
       this.busy = true; this.up.error = ''; this.msg = '';
       try {
         this.apply(await tcall('cleaningCash', {}));
@@ -561,7 +593,7 @@ export default {
     },
     // Receipt (QR or bank transfer) straight to Drive (the server opens the upload), then the payment is recorded
     async confirmPay() {
-      const u = this.up, file = u.file; if (!file || u.busy) return;
+      const u = this.up, file = u.file; if (!file || u.busy || this.demo) return;
       const method = this.method, account = this.acct;
       if (!method) return (u.error = 'Choose how you paid: QR or bank transfer.');
       u.error = ''; u.busy = true;

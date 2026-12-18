@@ -29,9 +29,9 @@
         <router-link :to="homePath" class="brand" aria-label="Widebed home"><img class="mark" src="/logo-mark.png" alt="" /><img class="word" src="/logo-wordmark.png" alt="Widebed · Happy home away from home" /></router-link>
         <nav aria-label="Main" :style="{ '--n': navTabs.length, '--i': Math.max(idx, 0) }">
           <span v-if="idx >= 0" class="side-ink" aria-hidden="true"></span>
-          <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span v-html="icon(t.icon)"></span><span>{{ t.label }}</span></router-link>
+          <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :data-tour-nav="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span v-html="icon(t.icon)"></span><span>{{ t.label }}</span></router-link>
         </nav>
-        <router-link :to="acctPath" class="me" :class="{ on: $route.path === acctPath }" title="My account"><span class="avatar" v-html="letter"></span><div><b>{{ whoName }}</b><span>{{ inTenant ? 'Tenant' : 'Owner' }}</span></div><span class="go" v-html="icon('chev', 16)"></span></router-link>
+        <router-link :to="acctPath" data-tour="account" class="me" :class="{ on: $route.path === acctPath }" title="My account"><span class="avatar" v-html="letter"></span><div><b>{{ whoName }}</b><span>{{ inTenant ? 'Tenant' : 'Owner' }}</span></div><span class="go" v-html="icon('chev', 16)"></span></router-link>
       </aside>
       <div class="main">
         <div class="deco" aria-hidden="true"><img src="/img/header.webp" alt="" fetchpriority="high" decoding="async" :class="{ in: photoIn }" @load="photoDone" @error="photoDone" /></div>
@@ -43,19 +43,20 @@
           <div class="tb-title">{{ $route.meta.title }}</div>
           <div class="tb-right">
             <UpdatesBell v-if="!inTenant" />
-            <router-link :to="acctPath" class="avatar" aria-label="My account" v-html="letter"></router-link>
+            <router-link :to="acctPath" data-tour="account" class="avatar" aria-label="My account" v-html="letter"></router-link>
           </div>
         </header>
         <main class="page"><router-view v-slot="{ Component }"><component v-if="vt" :is="Component" /><Transition v-else :name="'route-' + dir" mode="out-in"><component :is="Component" /></Transition></router-view></main>
       </div>
       <nav class="tabbar" aria-label="Main" :style="{ '--n': navTabs.length, '--i': Math.max(idx, 0) }">
         <span v-if="idx >= 0" class="tab-ink" aria-hidden="true"></span>
-        <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span class="ic" v-html="icon(t.icon, 23)"></span><span>{{ t.short || t.label }}</span></router-link>
+        <router-link v-for="(t, i) in navTabs" :key="t.to" :to="t.to" :data-tour-nav="t.to" :class="{ on: i === idx }" :aria-current="i === idx ? 'page' : null"><span class="ic" v-html="icon(t.icon, 23)"></span><span>{{ t.short || t.label }}</span></router-link>
       </nav>
     </div>
 
     <!-- Sign-in, account set-up and the terms page -->
     <main v-else class="page narrow"><router-view v-slot="{ Component }"><component v-if="vt" :is="Component" /><Transition v-else name="route-fade" mode="out-in"><component :is="Component" /></Transition></router-view></main>
+    <TourOverlay :side="tourSide" :who="tourWho" :home="homePath" :busy="!!welcome" />
   </template>
 </template>
 
@@ -69,6 +70,8 @@ import { call, refreshCalls } from '@/lib/api.js';
 import { startLive, stopLive } from '@/lib/live.js';
 import WelcomeSplash from '@/components/WelcomeSplash.vue';
 import UpdatesBell from '@/components/UpdatesBell.vue';
+import TourOverlay from '@/components/tour/TourOverlay.vue';
+import { tenant } from '@/lib/tenant.js';
 import { watchBand } from '@/lib/band.js';
 import { stay, getStay, refreshStay } from '@/lib/stay.js';
 
@@ -82,7 +85,7 @@ function prefetch(tenant) {
 }
 
 export default {
-  components: { WelcomeSplash, UpdatesBell },
+  components: { WelcomeSplash, UpdatesBell, TourOverlay },
   data() {
     return { welcome: '', photoIn: false, cardsIn: false, vt: hasVT, configured, online: navigator.onLine, update: null, dir: 'fade', me, navLine,
       tenantTabs: [
@@ -117,7 +120,11 @@ export default {
     acctPath() { return this.inTenant ? '/t/account' : '/profile'; },
     whoName() { return this.inTenant ? (this.tenantName || 'My account') : (me.profile?.name || 'My account'); },
     letter() { return this.inTenant ? (this.tenantLetter || icon('user', 18)) : initials(me.profile?.name); },
-    idx() { const p = this.$route.path; return this.navTabs.findIndex(t => p === t.to || p.startsWith(t.to + '/')); }
+    // Tutorial guide: whose progress (a booking no. or an owner account)
+    tourSide() { return this.inTenant && tenant.s ? 'tenant' : this.inApp ? 'owner' : ''; },
+    tourWho() { return this.tourSide === 'tenant' ? `t:${tenant.s.bookingNo}` : this.tourSide === 'owner' ? `o:${session.user.uid}` : ''; },
+    // The tenant's Tutorial guide sits under Help
+    idx() { const p = this.$route.path === '/t/tutorials' ? '/t/help' : this.$route.path; return this.navTabs.findIndex(t => p === t.to || p.startsWith(t.to + '/')); }
   },
   watch: {
     // Going deeper (a unit, a repair) slides in from the right; coming back slides from the left; tab to tab just fades

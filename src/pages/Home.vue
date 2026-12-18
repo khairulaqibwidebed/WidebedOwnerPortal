@@ -66,6 +66,7 @@ import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
 import { call } from '@/lib/api.js';
 import { getOverview } from '@/lib/overview.js';
+import { ownerDemo } from '@/lib/tour.js';
 import { buildUpdates, noteUpdates } from '@/lib/updates.js';
 import { icon } from '@/lib/icons.js';
 import { rm, monthName, dayShort, greeting } from '@/lib/format.js';
@@ -118,7 +119,7 @@ export default {
         this.profile = o.profile; this.units = o.units;
         this.stays = st?.stays || []; this.today = st?.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
         this.payments = pa?.payments || []; this.tickets = tk?.tickets || []; this.requests = rq?.requests || [];
-        noteUpdates(buildUpdates({ payments: this.payments, tickets: this.tickets, requests: this.requests }));
+        if (!ownerDemo()) noteUpdates(buildUpdates({ payments: this.payments, tickets: this.tickets, requests: this.requests }));
       } catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; }
     }
   }

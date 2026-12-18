@@ -1,8 +1,9 @@
 <template>
-  <div class="stack lg">
+  <!-- During the check-in tutorial the stay is made up, and its tiles do not open -->
+  <div class="stack lg" @click.capture="holdLinks">
     <!-- Tenant portal, My stay (api/tenant.js action 'stay'). The door passcode stays hidden until "Show my code". -->
     <div class="page-head"><p class="soft">Welcome home,</p><h1 class="hi">{{ s && s.firstName ? s.firstName : 'Welcome' }}</h1></div>
-    <Loader :loading="loading" :error="error" :count="3" :rows="3" @retry="load">
+    <Loader :loading="loading && !demo" :error="demo ? '' : error" :count="3" :rows="3" @retry="load">
       <!-- Dec 2026 redesign: booking card and door passcode side by side on desktops, the two tiles below -->
       <div v-if="s" class="stay-grid">
           <section class="hero">
@@ -55,23 +56,30 @@
 import Loader from '@/components/Loader.vue';
 import { stay, getStay } from '@/lib/stay.js';
 import { icon } from '@/lib/icons.js';
+import { demoing } from '@/lib/tour.js';
+import { sampleStay } from '@/data/sample-checkin.js';
 import { dmy, rm, dayShort } from '@/lib/format.js';
 
 export default {
   components: { Loader },
   data() { return { loading: !stay.s || !!stay.s._restored, error: '', showCode: false, barIn: false, dmy, rm }; },
   computed: {
-    s() { return stay.s; },
+    demo: () => demoing(),
+    s() { return this.demo ? sampleStay() : stay.s; },
     // Which night of the stay it is today (0 before check-in or after check-out)
     night() { const s = this.s; if (!s?.today || s.today < s.arrival || s.today >= s.departure) return 0; return Math.round((Date.parse(s.today) - Date.parse(s.arrival)) / 864e5) + 1; },
     // The passcode as single characters, or one * per character while hidden (same count, so the box never changes)
     codeChars() { const c = String(this.s?.door?.passcode || ''); return this.showCode ? c.split('') : c.split('').map(() => '*'); },
     progress() { return this.s?.nights ? Math.max(3, Math.min(100, Math.round(this.night / this.s.nights * 100))) : 0; }
   },
+  // Hidden again on the way in and out, so the real code never appears because the sample one was shown
+  watch: { demo(on) { this.showCode = false; if (!on) this.load(); } },
   mounted() { this.load(); },
   methods: {
     icon, dayShort,
+    holdLinks(e) { if (this.demo && e.target.closest('a')) e.preventDefault(); },
     async load() {
+      if (this.demo) { this.barIn = true; return; }
       this.loading = !stay.s || !!stay.s._restored; this.error = ''; this.barIn = false;
       try { await getStay(true); }
       catch (e) {

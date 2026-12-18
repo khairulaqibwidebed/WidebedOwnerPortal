@@ -59,6 +59,7 @@ import LiveMark from '@/components/LiveMark.vue';
 import UnitFilterBar from '@/components/UnitFilterBar.vue';
 import Viewer from '@/components/Viewer.vue';
 import { call, fileUrl } from '@/lib/api.js';
+import { ownerDemo } from '@/lib/tour.js';
 import { icon } from '@/lib/icons.js';
 import { dmy, monthName, rm } from '@/lib/format.js';
 import { buildStatementPdf, loadPdfKit } from '@/lib/statement-pdf.js';
@@ -85,6 +86,7 @@ export default {
     icon,
     async load(quiet = false) { if (!quiet) this.loading = true; this.error = ''; try { this.payments = (await call('payments', { unitId: this.unitId })).payments; } catch (e) { if (!quiet) this.error = e.message; } finally { this.loading = false; } },
     async statement(p) {
+      if (ownerDemo()) return;
       p.err = ''; this.busy = { ...this.busy, [p.id]: 'pdf' };
       try {
         const { pdf } = await call('statement', { id: p.id });
@@ -96,6 +98,7 @@ export default {
       finally { this.busy = { ...this.busy, [p.id]: '' }; }
     },
     async slips(p) {
+      if (ownerDemo()) return;
       p.err = ''; this.busy = { ...this.busy, [p.id]: 'slip' };
       try {
         const { files } = await call('slips', { id: p.id });

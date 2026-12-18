@@ -14,7 +14,7 @@
           </div>
           <span v-if="!unitId && codes.length > 1" class="tb-sep" aria-hidden="true"></span>
           <UnitFilterBar v-if="!unitId" :units="unitList" :noun="['stay', 'stays']" v-model="pick" />
-          <button type="button" class="btn sm tb-book" @click="asking = true"><span v-html="icon('plus', 18)"></span>Book my own unit</button>
+          <button type="button" class="btn sm tb-book" @click="book"><span v-html="icon('plus', 18)"></span>Book my own unit</button>
         </div>
         <SwipeTabs :model-value="tab" :ids="['up', 'past']" :disabled="!!unitId" @update:model-value="tab = $event">
           <template v-for="id in ['up', 'past']" :key="id" #[id]>
@@ -55,6 +55,7 @@ import UnitFilterBar from '@/components/UnitFilterBar.vue';
 import { call } from '@/lib/api.js';
 import { keepDraft, takeDraft, peekDraft } from '@/lib/drafts.js';
 import { getOverview } from '@/lib/overview.js';
+import { ownerDemo } from '@/lib/tour.js';
 import SwipeTabs from '@/components/SwipeTabs.vue';
 import BookingRequestModal from '@/components/BookingRequestModal.vue';
 import { icon } from '@/lib/icons.js';
@@ -93,6 +94,7 @@ export default {
     listFor(id) { return id === 'up' ? this.upcoming : this.past; },
     span(n) { const y = Math.floor(n / 365), m = Math.round((n % 365) / 30.4); const t = []; if (y) t.push(y + (y === 1 ? ' year' : ' years')); if (m) t.push(m + (m === 1 ? ' month' : ' months')); return 'About ' + (t.join(' ') || '12 months'); },
     now(s) { return !s.req && s.arrival <= this.today && s.departure >= this.today; },
+    book() { if (!ownerDemo()) this.asking = true; },
     async load(quiet) {
       if (!quiet) this.loading = true; this.error = '';
       try {

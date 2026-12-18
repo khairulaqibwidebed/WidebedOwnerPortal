@@ -9,6 +9,7 @@
           <b>{{ profile.name || '—' }}</b><span class="soft small" style="overflow-wrap: anywhere">{{ profile.email }}</span>
           <p class="soft small" style="margin-top: 10px">To change your name or email, please contact Widebed.</p>
         </section>
+        <TutorialEntry to="/tutorials" />
         <router-link to="/terms" class="card item" style="border-radius: var(--r-card)">
           <span class="bubble sm" v-html="icon('doc', 20)"></span>
           <div><b style="display: block">Terms of Use and Privacy Notice</b><span class="soft small">{{ accepted ? `You agreed on ${accepted}. Tap to read.` : 'Tap to read how we use your information.' }}</span></div>
@@ -24,7 +25,7 @@
           <div v-if="pwErr" class="err pop" role="alert">{{ pwErr }}</div><div v-if="pwOk" class="ok pop">✓ Your password has been changed.</div>
           <button class="btn block" :class="{ 'is-busy': busy }" :disabled="busy || !ready">{{ busy ? 'Saving…' : 'Save new password' }}</button>
         </form>
-        <button class="btn line sm" style="justify-self: center" @click="ask = true"><span v-html="icon('logout', 18)"></span>Sign out</button>
+        <button class="btn line sm" data-tour="signout" style="justify-self: center" @click="ask = true"><span v-html="icon('logout', 18)"></span>Sign out</button>
       </div>
     </Loader>
     <Teleport to="body"><Transition name="sheet"><ConfirmDialog v-if="ask" title="Sign out?" text="You will need your email and password to come back in." ok-label="Yes, sign out" cancel-label="Stay signed in" busy-label="Signing out…" :busy="leaving" @cancel="ask = false" @confirm="out" /></Transition></Teleport>
@@ -36,6 +37,7 @@ import { clearDrafts } from '@/lib/drafts.js';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword, signOut } from 'firebase/auth';
 import { live } from '@/lib/live.js';
 import Loader from '@/components/Loader.vue';
+import TutorialEntry from '@/components/tour/TutorialEntry.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { auth } from '@/firebase.js';
@@ -45,7 +47,7 @@ import { icon } from '@/lib/icons.js';
 import { friendlyAuthError, passwordProblem, PW_RULES, dmy } from '@/lib/format.js';
 const WORDS = { len: 'At least 8 letters or numbers', upper: 'One capital letter (A–Z)', lower: 'One small letter (a–z)', num: 'One number (0–9)', sym: 'One symbol, like ! or #' };
 export default {
-  components: { Loader, PasswordInput, ConfirmDialog },
+  components: { Loader, PasswordInput, ConfirmDialog, TutorialEntry },
   computed: {
     accepted() { const a = session.terms?.acceptedAt; return a ? dmy(a.slice(0, 10)) : ''; },
     ready() { return !!(this.cur && this.n1 && this.n2) && !passwordProblem(this.n1); },
