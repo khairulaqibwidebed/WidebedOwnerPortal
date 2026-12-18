@@ -36,7 +36,7 @@
 
     <div class="help-more">
       <span class="bubble white" v-html="icon('chat', 22)"></span>
-      <div><b>Still need help?</b><span class="soft small">Contact Widebed through the email or WhatsApp where you got your booking no.</span></div>
+      <div><b>Still need help?</b><span class="soft small">Contact Widebed at <a href="mailto:inquiry@widebed.com" style="font-weight: 700">inquiry@widebed.com</a>.</span></div>
     </div>
   </div>
 </template>
