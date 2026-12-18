@@ -2,7 +2,7 @@
   <div class="stack lg">
     <!-- One rent month on its own page (/t/rent/:key, 15 Dec 2026, Khairul; mockup G). Same layout as a utility bill's page:
          what is due, the charges, the payments, the RC receipts (made by the PMS when Accounting set a payment to Checked) and,
-         for this month and next month only, the invoice (api/_rent.js; the PDF is drawn here, lib/invoice-pdf.js). -->
+         for this month (and next month once its bill shows), the invoice (api/_rent.js; the PDF is drawn here, lib/invoice-pdf.js). -->
     <div class="step-head stack" style="gap: 8px">
       <router-link to="/t/bills" class="back"><span v-html="icon('chevl', 20)"></span>Bills</router-link>
       <div v-if="m"><span class="bl-k">Rental</span><h1 class="hi">{{ m.label }}<span class="of" v-if="last"> of {{ last }}</span></h1><p class="soft">{{ range(m.from, m.to) }} · {{ term }}</p></div>
@@ -25,7 +25,7 @@
           <p class="err small" v-if="m.rejected">Your receipt for {{ rm(m.rejected.amount) }} was not accepted{{ m.rejected.reason ? ': ' + m.rejected.reason : '.' }}<br>Please pay again or send the correct receipt.</p>
           <!-- 15 Dec 2026 (mockup H): Pay and the invoice side by side in this card -->
           <div class="acts" v-if="m.canPay || m.invoice">
-            <button type="button" class="btn" v-if="m.canPay" @click="$router.push({ path: '/t/bills', query: { payRent: m.key } })">{{ m.state === 'next' ? 'Pay early' : 'Pay' }} {{ rm(m.toPay) }}</button>
+            <button type="button" class="btn" v-if="m.canPay" @click="$router.push({ path: '/t/bills', query: { payRent: m.key } })">Pay {{ rm(m.toPay) }}</button>
             <button type="button" class="btn line" v-if="m.invoice" :disabled="busy === 'inv'" @click="openInvoice"><span v-html="icon('doc', 18)"></span>{{ busy === 'inv' ? 'Making…' : 'Invoice' }}</button>
           </div>
         </section>
@@ -78,7 +78,7 @@ export default {
   components: { Loader, Viewer },
   data() { return { loading: true, error: '', m: null, term: '', last: 0, view: null, busy: '', pdfError: '', rm, dmy }; },
   computed: {
-    stateText() { const m = this.m; return { paid: 'Paid', checking: 'Being checked', late: 'Late', due: 'Due', next: 'Next month' }[m.state] || ''; },
+    stateText() { const m = this.m; return { paid: 'Paid', checking: 'Being checked', late: 'Late', due: 'Due', upcoming: 'Not due yet' }[m.state] || ''; },
     chip() { return { paid: 'green', checking: 'amber', late: 'red' }[this.m.state] || 'coral'; }
   },
   mounted() {

@@ -27,10 +27,10 @@
             <b>No bills yet</b>
             <span>When Widebed issues a utility bill for your unit, it shows here.</span>
           </div>
-          <div class="card empty" v-else-if="tab === 'paid' ? !paidGroups.length : !dueItems.length && !checking.length && !nextMonth">
+          <div class="card empty" v-else-if="tab === 'paid' ? !paidGroups.length : !dueItems.length && !checking.length">
             <span class="bubble" v-html="icon(tab === 'open' ? 'check' : 'doc')"></span>
             <b>{{ tab === 'open' ? 'Nothing to pay' : 'Nothing paid yet' }}</b>
-            <span>{{ tab === 'open' ? 'Every bill is paid. New bills and rent show here when they are due.' : 'Bills you have paid show here.' }}</span>
+            <span>{{ tab !== 'open' ? 'Bills you have paid show here.' : nextShows ? `Next rent bill shows on ${nextShows}.` : 'Every bill is paid. New bills and rent show here when they are due.' }}</span>
           </div>
 
           <!-- 15 Dec 2026 (Khairul, style J1): Paid = a timeline of payments by month paid; each payment shows its receipt and what it paid -->
@@ -97,12 +97,8 @@
             </template>
           </template>
 
-          <!-- 15 Dec 2026: next month's rent, one line (its page has the invoice and Pay early) -->
-          <router-link v-if="tab === 'open' && nextMonth" :to="'/t/rent/' + nextMonth.key" class="next-rent">
-            <span class="bl-ic rent" v-html="icon('door', 17)"></span>
-            <span class="nr-txt"><b>Next: {{ nextMonth.label }} · {{ monthRange(nextMonth) }}</b><small>{{ rm(nextMonth.toPay) }} · due by {{ dueDay(nextMonth) }} · invoice ready</small></span>
-            <span class="chev" v-html="icon('chev', 18)"></span>
-          </router-link>
+          <!-- 18 Dec 2026 (Khairul): a rent bill shows 7 days before it is due; until then, the day it will -->
+          <p class="soft small lease-note" v-if="tab === 'open' && nextShows && !rentPayable.length && (dueItems.length || checking.length)">Next rent bill shows on {{ nextShows }}.</p>
           <p class="soft small lease-note" v-if="info.rent && tab === 'open'">{{ info.rent.term }} · {{ longDay(info.rent.from) }} to {{ longDay(info.rent.to) }}{{ info.rent.shortened ? ` (shortened, was ${longDay(info.rent.shortened.was)})` : '' }}. Rent is due on the first day of each month.</p>
         </template>
 
@@ -236,14 +232,14 @@ export default {
   computed: {
     payable() { return (this.info?.bills || []).filter(b => b.canPay); },
     picked() { return this.payable.filter(b => this.pick[b.id]); },
-    // 15 Dec 2026: rent months (api/_rent.js). rentPayable = what may be paid now (up to next month), oldest first.
+    // 15 Dec 2026: rent months (api/_rent.js). rentPayable = what may be paid now (the months shown), oldest first.
     rentMonths() { return this.info?.rent?.months || []; },
     rentPayable() { return this.rentMonths.filter(m => m.canPay); },
     rentPicked() { return this.rentPayable.filter(m => this.rentPick[m.key]); },
     total() { return r2(this.picked.reduce((a, b) => a + b.left - b.waiting, 0) + this.rentPicked.reduce((a, m) => a + m.toPay, 0)); },
-    // The list: rent months as cards (due, late, being checked; next month is the line under them) and the utility bills
+    // The list: rent months as cards (due, late, being checked) and the utility bills
     items() {
-      const rent = this.rentMonths.filter(m => m.state !== 'next' || m.waiting > 0 || m.paid > 0).map(m => ({ id: 'r' + m.key, m, open: m.state !== 'paid', at: m.from }));
+      const rent = this.rentMonths.map(m => ({ id: 'r' + m.key, m, open: m.state !== 'paid', at: m.from }));
       const bills = (this.info?.bills || []).map(b => ({ id: b.id, b, open: b.status !== 'paid', at: b.lines.map(l => l.from).filter(isDay).sort()[0] || '' }));
       const rank = x => (x.m ? (x.m.state === 'checking' ? 1 : 0) : (x.b.canPay ? 0 : 1));
       const open = [...rent, ...bills].filter(x => x.open).sort((x, y) => rank(x) - rank(y) || String(x.at).localeCompare(String(y.at)));
@@ -251,11 +247,11 @@ export default {
       return { open, paid };
     },
     shownItems() { return this.tab === 'paid' ? this.items.paid : this.items.open; },
-    nextMonth() { return this.rentMonths.find(m => m.state === 'next' && !(m.waiting > 0) && !(m.paid > 0)) || null; },
+    nextShows() { const d = this.info?.rent?.nextShows; return d ? this.short(d) : ''; },
     openCount() { return this.dueItems.length + this.checking.length; },
     // 15 Dec 2026 (style K2): what is still to pay, oldest first. Rent: one line for the month (its other charges named under it).
     dueItems() {
-      const rent = this.rentMonths.filter(m => m.canPay && m.state !== 'next').map(m => {
+      const rent = this.rentPayable.map(m => {
         const extra = m.lines.filter(l => l.kind !== 'rent').map(l => l.label);
         return { id: 'r' + m.key, to: '/t/rent/' + m.key, at: m.from, amount: m.toPay, late: m.state === 'late', tag: m.state === 'late' ? 'Late' : `Due by ${this.dueDay(m)}`,
           rejected: m.rejected, waiting: m.waiting,
@@ -278,7 +274,7 @@ export default {
       }
       return out;
     },
-    dueCount() { return this.payable.length + this.rentMonths.filter(m => m.canPay && m.state !== 'next').length; },
+    dueCount() { return this.payable.length + this.rentPayable.length; },
     ref() { return tenant.s?.bookingNo || ''; },
     // Bank transfer: the branch's accounts (an older server sends only one, as bankName / accountNo) and the one picked
     accounts() {
@@ -343,7 +339,7 @@ export default {
     monthRange(m) { return this.range(m.from, m.to); },
     dueDay(m) { return short(m.from, m.from.slice(0, 4) !== String(new Date().getFullYear())); },
     longDay(d) { return short(d, true); },
-    rentText(m) { return { paid: 'Paid', checking: 'Being checked', late: 'Late', due: `Due by ${this.dueDay(m)}`, next: `Due by ${this.dueDay(m)}` }[m.state] || ''; },
+    rentText(m) { return { paid: 'Paid', checking: 'Being checked', late: 'Late', due: `Due by ${this.dueDay(m)}` }[m.state] || ''; },
     rentChip(m) { return { paid: 'green', checking: 'amber', late: 'red' }[m.state] || 'coral'; },
     // Ticking a month ticks every earlier one; unticking one unticks the later ones (paid in order, api/_rent.js rentPicked)
     toggleRent(m) {
@@ -396,8 +392,8 @@ export default {
     startPay() {
       this.msg = ''; this.up.error = '';
       this.pick = Object.fromEntries(this.payable.map(b => [b.id, true]));
-      // Rent: the months already due are ticked; next month is there to tick (paying early)
-      this.rentPick = Object.fromEntries(this.rentPayable.map(m => [m.key, m.state !== 'next']));
+      // Rent: every month shown is ticked; the tenant may untick the later one
+      this.rentPick = Object.fromEntries(this.rentPayable.map(m => [m.key, true]));
       this.method = this.info.pay?.qr ? 'qr' : this.info.pay?.bank ? 'bank' : '';
       this.acct = 0;
       this.paying = true; window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -448,8 +444,9 @@ export default {
 </script>
 
 <style scoped>
-.due { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.due .amount { line-height: 1.15; }
+/* .card.due, not .due: the timeline items also have the class "due" */
+.card.due { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.card.due .amount { line-height: 1.15; }
 .bl { display: flex; flex-direction: column; gap: 14px; padding: 18px; color: inherit; text-decoration: none; transition: box-shadow .15s, transform .15s; }
 .bl:hover { box-shadow: 0 0 0 1.5px #eee3dd, 0 6px 18px #0000000f; }
 .bl:active { transform: scale(.99); }
@@ -472,11 +469,6 @@ export default {
 .tag.red { background: var(--bad-bg); color: var(--bad); }
 .bl-grid { display: grid; gap: 16px; }
 /* 15 Dec 2026 (Khairul): one column on every screen (two columns left gaps or empty space in the shorter card) */
-.next-rent { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 16px; border: 1.5px dashed var(--line-2); background: #fffdfb; color: inherit; text-decoration: none; }
-.next-rent:hover { border-color: var(--tint-line); }
-.nr-txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.nr-txt b { font-size: 14.5px; } .nr-txt small { font-size: 13px; color: var(--mute); }
-.next-rent .chev { display: inline-flex; color: var(--accent-ink); }
 .lease-note { margin: -4px 4px 0; }
 /* 15 Dec 2026 (style J1): Paid timeline. A line down the left, a dot per payment (green = has a receipt, grey = none) */
 .tl-grp { margin: 6px 4px -4px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }

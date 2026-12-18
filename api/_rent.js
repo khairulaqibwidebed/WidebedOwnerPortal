@@ -5,13 +5,13 @@
 //     exactly as the PMS booking's Payments tab does it (lib/booking-invoice.js leaseMonths, month charges, Checked payments,
 //     carry forward), from the copies in api/_rent-core.js. Yearly leases run same day to same day; Monthly leases in 30-night
 //     months (PMS rule, unchanged). A lease ended early shows its shortened end.
-//   - A month is due on its first day (pay on or before). Shown: months up to the current one, the next one, and every month
-//     that is paid or being checked. Later months are not listed.
-//   - The tenant may pay any month that is not paid, up to the next one, oldest first, together with utility bills in one
+//   - A month is due on its first day (pay on or before). Its bill shows 7 days before that day (18 Dec 2026); the first
+//     month shows from the start. Every month that is paid or being checked shows too. Other months are not listed.
+//   - The tenant may pay any month shown that is not paid, oldest first, together with utility bills in one
 //     transfer (api/_bills.js billSlip / billPaid). That makes one Pending offline payment with a Rental line per month
 //     (forMonth = the lease month's key, as the PMS uses), so it counts on the booking once Accounting set it to Checked.
 //     A month's agent commission charge goes in a Charges "Agent commission" line, as the booking form does.
-//   - Invoice: this month's and next month's page of the booking invoice (same figures as the PMS invoice).
+//   - Invoice: this month's page, and next month's once its bill shows, of of the booking invoice (same figures as the PMS invoice).
 //   - Receipts: the RC receipt the PMS made when the payment was Checked (offlineReceipts/{RC-xxxx}, printed values).
 import { HttpError, getDoc, batchGet, myDay } from './_lib.js';
 import * as R from './_rent-core.js';
@@ -27,6 +27,9 @@ const kindOf = key => (key === 'securityDeposit' || key === 'utilityDeposit' ? '
 const isComm = l => l.kind === 'commission' || /^\s*agent comm?ission\s*$/i.test(l.label || '');
 // The PMS booking shape the month code expects (BookingDrawer cal(): the booking's own fields)
 const leaseOf = b => ({ arrival: b.arrival, departure: b.departure, earlyTermination: b.earlyTermination?.date ? b.earlyTermination : null, extraNight: !!b.extraNight });
+// 18 Dec 2026 (Khairul): the day a month's bill shows, 7 days before it is due
+const SHOW_DAYS = 7;
+const showsOn = from => new Date(Date.parse(from) - SHOW_DAYS * 864e5).toISOString().slice(0, 10);
 const tenantRent = p => (Array.isArray(p.tenantRent) ? p.tenantRent : []);
 
 // Every lease month with what is due, paid and waiting. null for a stay under 30 nights (no months: paid as one amount).
@@ -52,11 +55,12 @@ export function rentState(b, pays, today = myDay()) {
   const months = rows.map((r, i) => {
     const c = carry[i], due = r2(c.due), have = r2(c.have), left = r2(Math.max(0, due - have));
     const waiting = r2(Math.min(left, r.waiting)), toPay = r2(left - waiting);
-    const state = left <= 0.004 ? 'paid' : toPay <= 0.004 ? 'checking' : today > r.x.from ? 'late' : i <= cur ? 'due' : i === cur + 1 ? 'next' : 'upcoming';
+    const open = i === 0 || today >= showsOn(r.x.from);
+    const state = left <= 0.004 ? 'paid' : toPay <= 0.004 ? 'checking' : today > r.x.from ? 'late' : open ? 'due' : 'upcoming';
     const rj = toPay > 0.004 && waiting <= 0.004 ? rejectedFor(r.key) : null;
     const lines = [{ kind: 'rent', label: r.x.days ? `Rent (${r.x.days} day${r.x.days === 1 ? '' : 's'})` : 'Monthly rent', amount: r2(r.x.rent) }, ...r.charges].filter(l => l.amount > 0);
     return { key: r.key, i, no: i + 1, label: r.x.label, from: r.x.from, to: r.x.to, lines, due, paid: have, carryIn: r2(c.carryIn), left, waiting, toPay, state,
-      canPay: toPay > 0.004 && i <= cur + 1, invoice: i === cur || i === cur + 1, receipts: r.receipts,
+      canPay: toPay > 0.004 && open, invoice: i === cur || (i === cur + 1 && open), receipts: r.receipts,
       rejected: rj ? { date: rj.date || '', amount: r2(tenantRent(rj).filter(t => t.key === r.key).reduce((t, x) => t + (Number(x.amount) || 0), 0)), reason: String(rj.rejectReason || '').slice(0, 500) } : null };
   });
   const et = b.earlyTermination?.date ? b.earlyTermination : null;
@@ -64,14 +68,16 @@ export function rentState(b, pays, today = myDay()) {
   return { term, from: b.arrival, to: b.departure, shortened: et ? { was: et.originalDeparture || '' } : null, cur, months, ms };
 }
 
-// What the Bills page gets: the months to show (no later months), without the internal lease list
+// What the Bills page gets: the months to show (none before its day), without the internal lease list. nextShows = the day
+// the next bill appears
 export function rentShown(st) {
   if (!st) return null;
   const months = st.months.filter(m => m.state !== 'upcoming').map(({ i, ...m }) => m);
-  return { term: st.term, from: st.from, to: st.to, shortened: st.shortened, months, later: st.months.filter(m => m.state === 'upcoming').length };
+  const later = st.months.filter(m => m.state === 'upcoming'), next = later.find(m => m.toPay > 0.004);
+  return { term: st.term, from: st.from, to: st.to, shortened: st.shortened, months, later: later.length, nextShows: next ? showsOn(next.from) : '' };
 }
-// The amount on the To pay card: months due now or late (the next month only once it is due)
-export const rentToPay = st => (st ? r2(st.months.filter(m => m.canPay && m.i <= st.cur).reduce((t, m) => t + m.toPay, 0)) : 0);
+// The amount on the To pay card: every month shown that is still to pay
+export const rentToPay = st => (st ? r2(st.months.filter(m => m.canPay).reduce((t, m) => t + m.toPay, 0)) : 0);
 export const rentPayable = st => (st ? st.months.filter(m => m.canPay) : []);
 
 // The months ticked, checked: each still payable and oldest first (no skipping a month). [{ month, amount, parts }]
@@ -106,7 +112,8 @@ const PAY_TEXT = { Checked: 'Paid', Pending: 'Being checked', Unknown: 'Being ch
 export async function rentMonth(k, b, pays, body) {
   const st = rentState(b, pays), key = String(body.key || '');
   const m = st?.months.find(x => x.key === key);
-  if (!m || m.state === 'upcoming') throw new HttpError(404, 'This month is not here. Please go back to Bills.');
+  // A later month with money on it (paid over an earlier one) still opens: the Paid tab links to it
+  if (!m || (m.state === 'upcoming' && !(m.paid > 0) && !(m.waiting > 0))) throw new HttpError(404, 'This month is not here. Please go back to Bills.');
   const inSlot = p => r2(R.duePaidParts(p).filter(q => R.leaseSlot(st.ms, q.m) === m.i).reduce((t, q) => t + q.amount, 0));
   const payments = pays.map(p => {
     const rej = p.status === 'Rejected';
