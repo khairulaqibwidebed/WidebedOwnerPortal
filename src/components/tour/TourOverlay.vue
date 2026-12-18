@@ -25,8 +25,10 @@
             <div class="tt-bar" role="progressbar" aria-label="Tutorial progress" aria-valuemin="1" :aria-valuemax="view.total" :aria-valuenow="view.n">
               <span v-for="i in view.total" :key="i" :class="{ on: i <= filled }"></span>
             </div>
-            <b id="tourTitle">{{ view.title }}</b>
-            <p id="tourBody">{{ view.body }}</p>
+            <div class="words" :key="view.n">
+              <b id="tourTitle">{{ view.title }}</b>
+              <p id="tourBody">{{ view.body }}</p>
+            </div>
             <div class="acts">
               <button type="button" class="skip" @click="end">Skip tour</button>
               <button type="button" class="nav" v-if="view.n > 1" @click="back">Back</button>
@@ -75,8 +77,13 @@ const PAD = 6;           // space between the element and the edge of the hole
 const WAIT_MS = 4000;    // how long a step waits for its element (pages load their data first)
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const FADE_MS = 160;     // the card fades out before its text changes
-const GLIDE_MS = 340;    // how long the hole takes to move to the next part
+const MOVE_MS = 300;     // one step change: the hole, the card and the page scroll move together
+const SLOW_MS = 200;     // only a step that takes longer than this to appear hides the card meanwhile
+const frame = () => new Promise(r => requestAnimationFrame(r));
+const mix = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k });
+const boxOf = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+// A menu or bar that stays put while the page scrolls
+const pinned = el => { for (; el && el !== document.body; el = el.parentElement) if (['fixed', 'sticky'].includes(getComputedStyle(el).position)) return true; return false; };
 // The first element matching the selector that is on screen (not in a hidden tab panel or a menu this screen size hides)
 function find(sel) {
   for (const el of document.querySelectorAll(sel)) {
@@ -90,22 +97,18 @@ function find(sel) {
 export default {
   // side: 'tenant' | 'owner' | '' (signed out); who: the progress key; home: the first page, where the question shows
   props: { side: { type: String, default: '' }, who: { type: String, default: '' }, home: { type: String, default: '' }, busy: Boolean },
-  data: () => ({ UI, tour, vw: window.innerWidth, vh: window.innerHeight, rect: null, tipH: 200, missing: false, searching: false, glide: false, view: null, filled: 0, radius: 0 }),
+  data: () => ({ UI, tour, vw: window.innerWidth, vh: window.innerHeight, rect: null, tipH: 200, missing: false, searching: false, glide: false, view: null, filled: 0, radius: 0, aim: null }),
   computed: {
     t() { return this.tour.id ? tutorialById(this.tour.id) : null; },
     step() { return this.t?.steps[this.tour.index] || null; },
     ask() { return !!this.who && this.tour.who === this.who && !this.tour.asked && !this.tour.id && !this.busy && this.$route.path === this.home; },
     tipW() { return Math.min(340, this.vw - 24); },
-    hole() {
-      const r = this.rect; if (!r) return null;
-      const x = Math.max(0, r.x - PAD), y = Math.max(0, r.y - PAD);
-      return { x, y, w: Math.max(0, Math.min(this.vw, r.x + r.w + PAD) - x), h: Math.max(0, Math.min(this.vh, r.y + r.h + PAD) - y) };
-    },
+    hole() { return this.holeOf(this.rect); },
     ringStyle() {
       const h = this.hole;
       return { left: h.x + 'px', top: h.y + 'px', width: h.w + 'px', height: h.h + 'px', borderRadius: Math.min(this.radius + PAD, h.w / 2, h.h / 2) + 'px' };
     },
-    pos() { return placeTooltip(this.hole, { w: this.tipW, h: this.tipH }, { w: this.vw, h: this.vh }); }
+    pos() { return placeTooltip(this.aim ? this.holeOf(this.aim) : this.hole, { w: this.tipW, h: this.tipH }, { w: this.vw, h: this.vh }); }
   },
   watch: {
     who: { immediate: true, handler(v) { if (v) useProgress(v); else endTour(); } },
@@ -131,6 +134,11 @@ export default {
   unmounted() { window.removeEventListener('keydown', this.onKey); window.removeEventListener('click', this.onLink, true); this.stop(); },
   methods: {
     icon, startTour, markAsked,
+    holeOf(r) {
+      if (!r) return null;
+      const x = Math.max(0, r.x - PAD), y = Math.max(0, r.y - PAD);
+      return { x, y, w: Math.max(0, Math.min(this.vw, r.x + r.w + PAD) - x), h: Math.max(0, Math.min(this.vh, r.y + r.h + PAD) - y) };
+    },
     next() { if (!this.searching) nextStep(); },
     back() { if (!this.searching) backStep(); },
     // Leaving from a sample page goes to its list: there is nothing real at that address
@@ -145,33 +153,52 @@ export default {
     toGuide() { endTour(); this.$router.push(this.side === 'tenant' ? '/t/tutorials' : '/tutorials'); },
     // keep: between two steps the hole and card stay where they are, to move from there
     stop(keep) {
-      this.token = (this.token || 0) + 1; clearInterval(this.timer); clearTimeout(this.glideTimer);
-      this.el = null; this.moving = false; this.glide = false;
+      this.token = (this.token || 0) + 1; clearInterval(this.timer); clearTimeout(this.slow);
+      this.el = null; this.moving = false; this.glide = false; this.aim = null;
       if (!keep) { this.rect = null; this.view = null; this.filled = 0; this.searching = false; }
     },
-    // Wait for a smooth scroll to finish, so the hole moves straight to where the element ends up
-    async settle(el, token) {
-      let last = null;
-      for (let i = 0; i < 15 && token === this.token; i++) {
-        const y = el.getBoundingClientRect().top;
-        if (y === last) return;
-        last = y;
-        await sleep(60);
+    // How far the page has to scroll to show the element well
+    scrollNeeded(el) {
+      const r = el.getBoundingClientRect(), phone = window.innerWidth <= 640;
+      if (pinned(el) || (r.top >= 70 && r.bottom <= window.innerHeight - (phone ? 90 : 20))) return 0;
+      // Under the top bar on phones (the tooltip fits below); in the middle on larger screens
+      const by = phone || r.height > window.innerHeight * 0.6 ? r.top - 76 : r.top - (window.innerHeight - r.height) / 2;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      return Math.max(-window.scrollY, Math.min(by, max - window.scrollY));
+    },
+    // The hole goes from where it is to the element while the page scrolls there, both over the same time
+    async move(el, token) {
+      const by = this.scrollNeeded(el), y0 = window.scrollY, from = this.rect, to = boxOf(el);
+      const ms = reduceMotion() ? 0 : MOVE_MS;
+      this.aim = { ...to, y: to.y - by };
+      const start = performance.now();
+      for (;;) {
+        const t = ms ? Math.min(1, (performance.now() - start) / ms) : 1, k = 1 - (1 - t) ** 3;
+        // Writing the position also stops a scroll the page itself started when the step opened its view
+        if (!pinned(el)) window.scrollTo({ top: y0 + by * k, behavior: 'instant' });
+        this.rect = from ? mix(from, boxOf(el), k) : boxOf(el);
+        if (t === 1) break;
+        await frame();
+        if (token !== this.token) return;
       }
+      this.aim = null;
     },
     // Open the step's page and view, find its element, scroll to it, then keep the hole on it
     async show() {
       const step = this.step; if (!step) return;
       this.stop(true);
       const token = this.token, route = step.route || this.t.route;
-      this.missing = false; this.searching = true;
-      if (this.view && !reduceMotion()) { await sleep(FADE_MS); if (token !== this.token) return; }
+      this.missing = false;
+      // Another page, or the first step: nothing to show until it is there
+      this.searching = !this.view || this.$route.path !== route;
+      this.slow = setTimeout(() => { if (token === this.token) this.searching = true; }, SLOW_MS);
       if (this.$route.path !== route) {
         this.moving = true;
         try { await this.$router.push(route); } catch { /* stays where it is */ }
         if (token !== this.token) return;
       }
       this.moving = false; this.at = this.$route.path;
+      await frame();                      // let a page that changes its view for this step draw it first
       const start = Date.now();
       let el = null, clicked = false;
       while (token === this.token) {
@@ -184,28 +211,20 @@ export default {
         await sleep(100);
       }
       if (token !== this.token) return;
+      clearTimeout(this.slow);
       this.missing = !!step.target && !el; this.el = el;
-      if (el) { this.scrollTo(el); await this.settle(el, token); }
-      if (token !== this.token) return;
       this.view = { sample: !!this.t.demo, n: this.tour.index + 1, total: this.t.steps.length, title: step.title, body: this.missing ? step.missing || UI.missing : step.body };
       await this.$nextTick();             // measure the card with its new text before placing it
       if (token !== this.token) return;
-      this.glide = true;
-      if (!el) this.rect = null;
-      this.track();
+      const h = this.$refs.tip?.offsetHeight; if (h) this.tipH = h;
+      this.glide = !!this.rect;
       this.searching = false;
+      this.filled = this.view.n;
+      if (el) await this.move(el, token); else this.rect = null;
+      if (token !== this.token) return;
+      this.track();
       this.timer = setInterval(this.track, 100);
-      this.glideTimer = setTimeout(() => { this.glide = false; }, GLIDE_MS);
-      await this.$nextTick();
       this.$refs.next?.focus({ preventScroll: true });
-      requestAnimationFrame(() => requestAnimationFrame(() => { if (token === this.token) this.filled = this.view.n; }));
-    },
-    scrollTo(el) {
-      const r = el.getBoundingClientRect(), phone = window.innerWidth <= 640;
-      if (r.top >= 70 && r.bottom <= window.innerHeight - (phone ? 90 : 20)) return;
-      // Under the top bar on phones (the tooltip fits below); in the middle on larger screens
-      const top = phone || r.height > window.innerHeight * 0.6 ? r.top - 76 : r.top - (window.innerHeight - r.height) / 2;
-      window.scrollBy({ top, behavior: reduceMotion() ? 'auto' : 'smooth' });
     },
     track() {
       this.vw = document.documentElement.clientWidth; this.vh = window.innerHeight;
@@ -231,7 +250,10 @@ export default {
 /* The card: same sizes and colours as the PMS tour tooltip */
 .tour-tip { position: fixed; pointer-events: auto; box-sizing: border-box; background: #fff; color: #1b2330; border-radius: 14px; padding: 16px 18px 14px;
   display: flex; flex-direction: column; gap: 10px; box-shadow: 0 18px 48px rgba(10, 12, 16, .3); font: 14px/1.45 var(--font);
-  transition: opacity .2s ease, translate .2s var(--ease-tour); }
+  transition: opacity .15s ease, translate .15s var(--ease-tour); }
+.glide .tour-tip { transition: opacity .15s ease, translate .15s var(--ease-tour), left .3s var(--ease-tour), top .3s var(--ease-tour); }
+.words { display: flex; flex-direction: column; gap: 10px; animation: words-in .2s ease; }
+@keyframes words-in { from { opacity: 0; } }
 .arrow { position: absolute; width: 14px; height: 14px; background: #fff; border-radius: 2px; transform: rotate(45deg); margin: -7px; }
 .side-bottom .arrow { top: 0; } .side-top .arrow { top: 100%; } .side-right .arrow { left: 0; } .side-left .arrow { left: 100%; }
 .head { display: flex; align-items: center; gap: 8px; }
@@ -254,11 +276,9 @@ export default {
 .nav.primary:hover { background: color-mix(in srgb, var(--accent) 90%, #000); }
 .nav:active { transform: translateY(1px) scale(.98); }
 
-/* Between steps: the card and ring fade out, then the hole glides to the next part and they fade back in */
+/* Only for a step that takes a while to appear (another page): the card and ring step aside until it is there */
 .tour.searching .tour-ring { opacity: 0; }
 .tour.searching .tour-tip { opacity: 0; translate: 0 6px; pointer-events: none; }
-/* Only while changing step, so the hole does not lag behind when the person scrolls */
-.glide .tour-block, .glide .tour-shade, .glide .tour-ring { transition: left .32s var(--ease-tour), top .32s var(--ease-tour), width .32s var(--ease-tour), height .32s var(--ease-tour), border-radius .32s var(--ease-tour), opacity .2s ease; }
 
 .tf-enter-active, .tf-leave-active { transition: opacity .22s ease; }
 .tf-enter-from, .tf-leave-to { opacity: 0; }
@@ -275,7 +295,8 @@ export default {
 @media (max-width: 640px) { .tour-modal { align-items: flex-end; padding-bottom: calc(14px + env(safe-area-inset-bottom)); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .tour-tip, .tour-ring, .glide .tour-block, .glide .tour-shade, .glide .tour-ring, .tt-bar span::after, .nav,
+  .words { animation: none; }
+  .tour-tip, .glide .tour-tip, .tour-ring, .tt-bar span::after, .nav,
   .tf-enter-active, .tf-leave-active, .tm-enter-active, .tm-leave-active, .tm-enter-active .box, .tm-leave-active .box { transition: none; }
 }
 </style>
