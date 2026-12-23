@@ -34,7 +34,7 @@ const tenantRent = p => (Array.isArray(p.tenantRent) ? p.tenantRent : []);
 
 // Every lease month with what is due, paid and waiting. null for a stay under 30 nights (no months: paid as one amount).
 export function rentState(b, pays, today = myDay()) {
-  if (nightsOf(b) < 30) return null;
+  if (R.leaseNights(b?.arrival, b?.departure) < 30) return null;
   const ms = R.leaseMonths(leaseOf(b), Number(b.monthlyRent) || 0);
   if (!ms.length) return null;
   const rows = ms.map((x, i) => ({ i, key: R.leaseKey(ms, i), x, charges: [], paid: 0, waiting: 0, receipts: [] }));
