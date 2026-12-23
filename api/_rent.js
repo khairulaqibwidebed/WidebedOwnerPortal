@@ -159,8 +159,10 @@ const propertyAddressOf = p => {
 export async function rentInvoice(k, b, pays, body) {
   const st = rentState(b, pays), m = st?.months.find(x => x.key === String(body.key || ''));
   if (!m || !m.invoice) throw new HttpError(404, 'The invoice is only for this month and next month.');
-  const [contact, unit, prop, feeDoc, defs] = await Promise.all([
-    getDoc(k, b.tenantId ? `tenants/${b.tenantId}/private/contact` : `offlineBookings/${b.id}/private/contact`).catch(() => null),
+  const who = b.tenantId ? `tenants/${b.tenantId}` : `offlineBookings/${b.id}`;
+  const [contact, main, unit, prop, feeDoc, defs] = await Promise.all([
+    getDoc(k, `${who}/private/contact`).catch(() => null),
+    getDoc(k, `${who}/private/main`).catch(() => null),   // only the company name is taken from it
     b.unitId ? getDoc(k, `units/${b.unitId}`).catch(() => null) : null,
     b.propertyId ? getDoc(k, `properties/${b.propertyId}`).catch(() => null) : null,
     getDoc(k, 'config/bookingFees').catch(() => null),
@@ -168,7 +170,7 @@ export async function rentInvoice(k, b, pays, body) {
   const pick = key => (typeof defs?.[key] === 'string' && defs[key].trim() ? defs[key] : R.INVOICE_DEFAULTS[key]);
   const fees = (Array.isArray(feeDoc?.fees) ? feeDoc.fees : []).filter(f => f && typeof f.id === 'string').map(f => ({ id: f.id, mode: f.mode || {} }));
   const inv = R.invoiceOf({ ...b, ...leaseOf(b), monthlyRent: b.monthlyRent, feesInPayments: true, monthCharges: cleanCharges(R.allMonthCharges(b)) },
-    { name: String(contact?.name || ''), email: String(contact?.email || ''), phone: String(contact?.phone || '') },
+    { name: String(contact?.name || ''), email: String(contact?.email || ''), phone: String(contact?.phone || ''), company: String(main?.company || '') },
     { propertyName: b.propertyName || '', unitCode: b.unitCode || b.unitId || '', unitType: unit?.info?.type || '', propertyAddress: propertyAddressOf(prop), fees });
   const terms = typeof b.invoiceTerms?.text === 'string' && b.invoiceTerms.text.trim() ? b.invoiceTerms.text : pick('terms');
   return { inv, only: inv.months.length > 1 ? m.i : null, header: pick('header'), terms, bank: pick('bank'), folio: b.bookingNo || '' };

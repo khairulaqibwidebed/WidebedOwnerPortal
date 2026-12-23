@@ -159,12 +159,12 @@ export async function billSlip(b, body, origin) {
   picked(c, ids, keys); rentPicked(c.rent, keys);
   const mime = String(body.mimeType || '');
   if (!/^image\/(?!svg)[a-z0-9.+-]+$/i.test(mime) && mime !== 'application/pdf') throw new HttpError(400, 'Upload a picture or PDF of your receipt.');
-  if (Number(body.size) > 10 * 1024 * 1024) throw new HttpError(400, 'That file is too big (10 MB at most).');
+  if (!(Number(body.size) > 0) || Number(body.size) > 10 * 1024 * 1024) throw new HttpError(400, 'That file is too big (10 MB at most).');
   const again = PAY_ID.test(String(body.payId || '')) && MONTH_OK.test(String(body.month || '')) && String(body.sig || '') === signPay(b.id, body.payId, body.month, ids, method, keys);
   const payId = again ? String(body.payId) : newId(), month = again ? String(body.month) : monthFolder();
   const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(b, ids.length > 0, keys.length > 0), month);
   const s = await dg(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id`, tok, { method: 'POST',
-    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, ...(origin ? { Origin: origin } : {}) },
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(Number(body.size)), ...(origin ? { Origin: origin } : {}) },
     body: JSON.stringify({ name: String(body.name || 'receipt').replace(/[\\/]/g, '_').slice(0, 120), parents: [folderId] }) });
   return { uploadUrl: s.headers.get('location'), payId, month, sig: signPay(b.id, payId, month, ids, method, keys) };
 }

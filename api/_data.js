@@ -51,10 +51,12 @@ async function readOwner(owner) {
 }
 
 // A ticket of one of this owner's units that is not hidden, with its Drive folder (never sent to the browser)
+// 23 Dec 2026: a repair dated before this owner took the unit belongs to the previous owner
+export const beforeOwner = (t, from) => { const d = day(t.reportDate || t.createdAt); return !!(from && d && d < from); };
 export async function ticketOf(rows, id) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id || '')) throw new HttpError(400, 'Bad request.');
   const t = await getDoc(pms(), `issues/${id}`);
-  if (!t || t.type !== 'customer' || t.hideFromOwner === true || !rows.some(r => r.id === t.unitId)) throw new HttpError(404, 'Not found.');
+  if (!t || t.type !== 'customer' || t.hideFromOwner === true || !rows.some(r => r.id === t.unitId && !beforeOwner(t, r.from))) throw new HttpError(404, 'Not found.');
   return t;
 }
 export async function statementOf(rows, id) {
