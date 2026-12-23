@@ -1,6 +1,6 @@
 // Checks the server functions with a pretend PMS and a pretend portal database (no network, test data only).
 // The point: an owner only ever gets their own units, stays, paid statements and visible tickets.
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { generateKeyPairSync, createSign } from 'node:crypto';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
@@ -19,11 +19,14 @@ const reads = [];
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 
 const users = {};
+const made = {}, mails = [];   // accounts made by api/register.js, emails sent through the pretend script
 let certFetches = 0;
 globalThis.fetch = async (url, init = {}) => {
   url = String(url); const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : {};
   if (url.startsWith('https://identitytoolkit.googleapis.com') && url.includes('accounts:lookup')) { const u = users[body.idToken]; return u ? json({ users: [u] }) : json({}, 400); }
-  if (url.startsWith('https://identitytoolkit.googleapis.com') && url.includes('accounts:signUp')) { if (users[`new-${body.email}`]) return json({ error: { message: 'EMAIL_EXISTS' } }, 400); users[`new-${body.email}`] = 1; return json({ localId: 'n' }); }
+  if (url.startsWith('https://identitytoolkit.googleapis.com') && url.endsWith('/projects/portal-test/accounts')) { if (made[body.email]) return json({ error: { message: 'DUPLICATE_EMAIL' } }, 400); made[body.email] = body.password; return json({ localId: 'n' }); }
+  if (url === 'https://script.test/exec') { mails.push(body); return json({ ok: true }); }
+  if (url.startsWith('https://identitytoolkit.googleapis.com') && url.endsWith('/projects/portal-test/accounts:sendOobCode')) { return json({ oobLink: `https://x.test/__/auth/action?mode=resetPassword&oobCode=CODE-${body.email}` }); }
   if (url.startsWith('https://www.googleapis.com/robot/v1/metadata/x509/securetoken')) { certFetches++; return { ...json({ k1: publicKey }), headers: { get: () => 'public, max-age=3600' } }; }
   if (url.startsWith('https://oauth2.googleapis.com')) return json({ access_token: 'tok', expires_in: 3600 });
   const m = /projects\/([^/]+)\/databases\/\(default\)\/documents(.*)$/.exec(url);
@@ -167,19 +170,32 @@ describe('an owner sees only their own data', () => {
 });
 
 describe('register', () => {
-  const reg = async body => { let status = 0, data; await register({ method: 'POST', headers: {}, body }, { status(c) { status = c; return this; }, json(d) { data = d; } }); return { status, data }; };
-  it('creates an account only for a PMS owner email (or co-owner)', async () => {
-    expect((await reg({ email: 'Owner.A@example.com', password: 'Longenough1!' })).status).toBe(200);
-    expect((await reg({ email: 'co.a@example.com', password: 'Longenough1!' })).status).toBe(200);
-    expect((await reg({ email: 'stranger@example.com', password: 'Longenough1!' })).status).toBe(403);   // owner switched off
-    expect((await reg({ email: 'nobody@example.com', password: 'Longenough1!' })).status).toBe(403);
+  const reg = async (body, headers = { host: 'portal.test', 'x-forwarded-host': 'evil.test' }) => { let status = 0, data; await register({ method: 'POST', headers, body }, { status(c) { status = c; return this; }, json(d) { data = d; } }); return { status, data }; };
+  beforeAll(() => { process.env.DRIVE_SCRIPT_URL = 'https://script.test/exec'; process.env.DRIVE_SCRIPT_KEY = 'k'; });
+  afterAll(() => { delete process.env.DRIVE_SCRIPT_URL; delete process.env.DRIVE_SCRIPT_KEY; });
+  it('emails the link only to a PMS owner email (or co-owner)', async () => {
+    expect((await reg({ email: 'Owner.A@example.com' })).status).toBe(200);
+    expect((await reg({ email: 'co.a@example.com' })).status).toBe(200);
+    expect((await reg({ email: 'stranger@example.com' })).status).toBe(403);   // owner switched off
+    expect((await reg({ email: 'nobody@example.com' })).status).toBe(403);
+    expect(mails.map(m => [m.action, m.to])).toEqual([['portalMail', 'owner.a@example.com'], ['portalMail', 'co.a@example.com']]);
+    expect(mails[0].text).toContain('https://portal.test/set-password?oobCode=CODE-owner.a%40example.com');
+    expect(mails[0].html).not.toContain('evil.test');
+    expect(Object.keys(made)).toEqual(['owner.a@example.com', 'co.a@example.com']);
   });
-  it('checks the email and password shape; an existing account is told to sign in', async () => {
-    expect((await reg({ email: 'bad', password: 'Longenough1!' })).status).toBe(400);
-    expect((await reg({ email: 'owner.b@example.com', password: 'short' })).status).toBe(400);
-    for (const weak of ['longenough1!', 'LONGENOUGH1!', 'Longenough!!', 'Longenough11']) expect((await reg({ email: 'owner.b@example.com', password: weak })).status).toBe(400);
-    expect((await reg({ email: 'owner.b@example.com', password: 'Longenough1!' })).status).toBe(200);
-    expect((await reg({ email: 'owner.b@example.com', password: 'Longenough1!' })).status).toBe(409);
+  it('never uses a password from the caller; forgot says nothing about who is an owner', async () => {
+    expect((await reg({ email: 'bad' })).status).toBe(400);
+    expect((await reg({ email: 'owner.b@example.com', password: 'Chosen-by-caller1!' })).status).toBe(200);
+    expect(made['owner.b@example.com']).not.toBe('Chosen-by-caller1!');
+    const before = mails.length;
+    expect((await reg({ email: 'nobody@example.com', forgot: true })).status).toBe(200);
+    expect(mails.length).toBe(before);
+  });
+  it('sends at most 5 emails an hour to one address', async () => {
+    const got = [];
+    for (let i = 0; i < 6; i++) got.push((await reg({ email: 'owner.b@example.com', forgot: true })).status);
+    expect(got.at(-1)).toBe(429);
+    expect(got.filter(x => x === 200).length).toBeLessThanOrEqual(5);
   });
 });
 

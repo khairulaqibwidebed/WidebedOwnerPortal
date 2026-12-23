@@ -28,7 +28,7 @@
 </template>
 
 <script>
-import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
+import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '@/firebase.js';
 import { friendlyAuthError } from '@/lib/format.js';
 import { guardAttempt } from '@/lib/login-guard.js';
@@ -74,8 +74,12 @@ export default {
     async reset() {
       if (!this.email) return (this.error = 'Type your email.');
       this.busy = true;
-      try { await sendPasswordResetEmail(auth, this.email).catch(e => { if (e.code !== 'auth/user-not-found') throw e; }); this.sent = true; }
-      catch (e) { this.error = friendlyAuthError(e); }
+      // Our own email and set-password page (api/register.js); it answers the same whether or not the email is an owner's
+      try {
+        const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: this.email, forgot: true }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not send the link. Please try again.');
+        this.sent = true;
+      } catch (e) { this.error = e.message; }
       finally { this.busy = false; }
     }
   }

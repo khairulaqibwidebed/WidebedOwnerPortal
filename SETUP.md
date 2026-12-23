@@ -36,6 +36,9 @@ console.firebase.google.com > Add project (for example `widebed-owner-portal`, f
 - Build > Firestore Database > Create database (production mode, asia-southeast1).
 - Build > Firestore > Rules: paste the contents of `firestore.rules`, Publish.
 - Project settings > General > Your apps > Web app (`</>`) > register app. Copy the config values (apiKey, authDomain, projectId, appId).
+- The password email (api/register.js) is sent by the company Apps Script (`DRIVE_SCRIPT_URL` / `_KEY`): its deployed code needs the `portalMail` action from the PMS `apps-script-uploads/Code.gs`. Deploy that BEFORE the portal, or sign-up and "Forgot password" stop working. Optional variable `PORTAL_SITE_URL` sets the address in the link.
+- Authentication > Settings > User actions: untick "Enable create (sign-up)". The portal makes accounts on the server (api/register.js), so nobody may make one from a browser. Do this only after every site that uses this project has the new sign-up.
+- Authentication > Settings > Password policy: 8 or more characters with upper case, lower case, number and symbol, so the password link page asks for the same as the portal. Leave "force upgrade on sign-in" off.
 - Authentication > Settings > Authorized domains: add the Vercel domain of the portal once you have it.
 - Authentication > Templates: change the "Email address verification" and "Password reset" sender name to Widebed (optional).
 
