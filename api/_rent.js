@@ -121,7 +121,7 @@ export async function rentMonth(k, b, pays, body) {
     // 15 Dec 2026 (mockup H): how many lease months this payment pays, so its receipt can say "for 3 months"
     const months = new Set(R.duePaidParts(p).filter(q => q.amount > 0).map(q => R.leaseSlot(st.ms, q.m))).size;
     return amount > 0 && PAY_TEXT[p.status] ? { date: p.date || '', mode: p.mode || '', amount, status: PAY_TEXT[p.status], receiptNo: p.status === 'Checked' ? p.receiptNo || '' : '',
-      months, reason: rej ? String(p.rejectReason || '').slice(0, 500) : '' } : null;
+      months, reason: rej ? String(p.rejectReason || '').slice(0, 500) : '', proof: p.source === 'tenantPortal' && p.docsLink ? p.id : '' } : null;
   }).filter(Boolean).sort((p, q) => String(q.date).localeCompare(String(p.date)));
   const receipts = await receiptList(k, [...m.receipts, ...payments.map(p => p.receiptNo)]);
   // Each payment carries its receipt (number and the receipt's own amount)

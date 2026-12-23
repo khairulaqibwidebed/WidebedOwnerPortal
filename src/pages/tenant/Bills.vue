@@ -43,14 +43,16 @@
                   <div class="card ti-card">
                     <div class="tih">
                       <b class="num">{{ rm(p.amount) }}</b>
-                      <button type="button" class="ti-rc" v-if="p.receiptNo" :disabled="rcBusy === p.receiptNo" @click="openReceipt(p.receiptNo)">{{ rcBusy === p.receiptNo ? 'Opening…' : p.receiptNo }}<span v-html="icon('chev', 15)"></span></button>
+                      <button type="button" class="ti-rc" v-if="p.receiptNo" :disabled="rcBusy === p.receiptNo" @click="openReceipt(p.receiptNo)">{{ rcBusy === p.receiptNo ? 'Opening…' : 'Receipt ' + p.receiptNo }}</button>
                       <span class="soft small" v-else>{{ p.other ? '' : 'No receipt' }}</span>
                     </div>
                     <p class="soft small ti-when">{{ p.other ? 'Paid earlier' : dayLong(p.date) + (p.mode ? ' · ' + p.mode : '') }}</p>
+                    <button type="button" class="ti-proof" v-if="p.proof" :disabled="rcBusy === p.proof" @click="openProof(p.proof)"><span v-html="icon('clip', 15)"></span>{{ rcBusy === p.proof ? 'Opening…' : 'Your proof of payment' }}</button>
                     <router-link class="ti-ln" v-for="(x, i) in p.items" :key="i" :to="x.type === 'rent' ? '/t/rent/' + x.key : '/t/bills/' + x.id">
                       <span class="bl-ic" :class="x.type === 'rent' ? 'rent' : x.kind" v-html="icon(x.type === 'rent' ? 'door' : kindIcon(x.kind), 16)"></span>
                       <span class="ti-w"><b>{{ x.type === 'rent' ? 'Rent · ' + x.label : x.label }}</b><small>{{ x.from && x.to ? range(x.from, x.to) : '' }}</small></span>
                       <span class="num">{{ rm(x.amount) }}</span>
+                      <span class="ti-go" v-html="icon('chev', 16)"></span>
                     </router-link>
                   </div>
                 </div>
@@ -87,10 +89,12 @@
                   <div class="card ti-card">
                     <div class="tih"><b class="num">{{ rm(p.amount) }}</b><span class="tag amber">Sent {{ short(p.date) }}</span></div>
                     <p class="ti-note wait"><span v-html="icon('clock', 15)"></span>Widebed is checking your receipt{{ p.mode ? ' (' + p.mode + ')' : '' }}.</p>
+                    <button type="button" class="ti-proof" v-if="p.proof" :disabled="rcBusy === p.proof" @click="openProof(p.proof)"><span v-html="icon('clip', 15)"></span>{{ rcBusy === p.proof ? 'Opening…' : 'Your proof of payment' }}</button>
                     <router-link class="ti-ln" v-for="(x, i) in p.items" :key="i" :to="x.type === 'rent' ? '/t/rent/' + x.key : '/t/bills/' + x.id">
                       <span class="bl-ic" :class="x.type === 'rent' ? 'rent' : x.kind" v-html="icon(x.type === 'rent' ? 'door' : kindIcon(x.kind), 16)"></span>
                       <span class="ti-w"><b>{{ x.type === 'rent' ? 'Rent · ' + x.label : x.label }}</b><small>{{ x.from && x.to ? range(x.from, x.to) : '' }}</small></span>
                       <span class="num">{{ rm(x.amount) }}</span>
+                      <span class="ti-go" v-html="icon('chev', 16)"></span>
                     </router-link>
                   </div>
                 </div>
@@ -211,6 +215,7 @@ import { fakeProgress } from '@/lib/progress.js';
 import Loader from '@/components/Loader.vue';
 import PayMethodSheet from '@/components/PayMethodSheet.vue';
 import Viewer from '@/components/Viewer.vue';
+import { proofItems } from '@/lib/proof.js';
 import { tcall, tenant } from '@/lib/tenant.js';
 import { live } from '@/lib/live.js';
 import { rm } from '@/lib/format.js';
@@ -345,7 +350,16 @@ export default {
         this.rcError = `The receipt could not be opened just now: ${e.message || e}`;
       } finally { this.rcBusy = ''; }
     },
-    closeReceipt() { if (this.rcView) URL.revokeObjectURL(this.rcView.url); this.rcView = null; },
+    closeReceipt() { if (this.rcView?.url) URL.revokeObjectURL(this.rcView.url); this.rcView = null; },
+    async openProof(payId) {
+      if (this.demo) return;
+      this.rcBusy = payId; this.rcError = '';
+      try { const items = proofItems((await tcall('proof', { payId })).files); this.closeReceipt(); this.rcView = { items }; }
+      catch (e) {
+        if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } });
+        this.rcError = `Your file could not be opened just now: ${e.message || e}`;
+      } finally { this.rcBusy = ''; }
+    },
     // 15 Dec 2026: rent months
     rentIcon(k) { return { rent: 'door', deposit: 'shield', commission: 'user' }[k] || 'doc'; },
     monthRange(m) { return this.range(m.from, m.to); },
@@ -501,13 +515,17 @@ export default {
 .ti-card { padding: 14px 16px 6px; }
 .tih { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .tih > b { font-size: 17px; font-weight: 800; }
-.ti-rc { display: inline-flex; align-items: center; gap: 2px; border: 0; background: none; padding: 4px 0 4px 6px; font: 700 13.5px var(--font); color: var(--accent-ink); cursor: pointer; }
+.ti-rc { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line-2); border-radius: 999px; background: none; padding: 5px 12px; font: 700 13.5px var(--font); color: var(--accent-ink); cursor: pointer; }
 .ti-when { margin: 2px 0 6px; }
+.ti-proof { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px; border: 1px solid var(--line-2); border-radius: 999px; background: none; padding: 5px 12px; font: 700 13.5px var(--font); color: var(--accent-ink); cursor: pointer; }
 .ti-ln { display: flex; align-items: center; gap: 10px; padding: 9px 0; color: inherit; text-decoration: none; border-top: 1px dashed var(--line); }
 .ti-ln .bl-ic { width: 30px; height: 30px; border-radius: 9px; }
 .ti-w { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .ti-w b { font-size: 14.5px; font-weight: 600; } .ti-w small { font-size: 12.5px; color: var(--mute); }
 .ti-ln .num { font-size: 14.5px; font-weight: 600; white-space: nowrap; }
+/* 23 Dec 2026: bill lines look tappable (arrow; a tint under the mouse) */
+.ti-go { display: inline-flex; flex: none; color: var(--mute); }
+@media (hover: hover) { .ti-ln:hover, .ti-rc:hover { background: #fbf1ec; } .ti-ln:hover { margin: 0 -8px; padding-left: 8px; padding-right: 8px; border-radius: 10px; } .ti-ln:hover .ti-go { color: var(--accent-ink); } }
 .bl-what { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .bl-what b { font-size: 15px; font-weight: 700; }
 .bl-what small { font-size: 13px; color: var(--mute); }

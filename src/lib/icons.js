@@ -11,6 +11,7 @@ const P = {
   download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  clip: '<path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17a1.7 1.7 0 0 1-2.4-2.4L14.5 7.5"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
   chevl: '<path d="M15 6l-6 6 6 6"/>',
   chevd: '<path d="M6 9l6 6 6-6"/>',

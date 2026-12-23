@@ -303,7 +303,7 @@ export async function cleaningSlip(b, body, origin) {
   const c = await ctx(b), r = c.cur;
   if (!needsPay(r)) throw new HttpError(400, 'There is no payment to make right now.');
   const mime = String(body.mimeType || '');
-  if (!/^image\/[a-z0-9.+-]+$/i.test(mime) && mime !== 'application/pdf') throw new HttpError(400, 'Upload a picture or PDF of your payment.');
+  if (!/^image\/(?!svg)[a-z0-9.+-]+$/i.test(mime) && mime !== 'application/pdf') throw new HttpError(400, 'Upload a picture or PDF of your payment.');
   if (Number(body.size) > 10 * 1024 * 1024) throw new HttpError(400, 'That file is too big (10 MB at most).');
   const again = PAY_ID.test(String(body.payId || '')) && MONTH_OK.test(String(body.month || '')) && String(body.sig || '') === signPay(r.id, body.payId, body.month);
   const payId = again ? String(body.payId) : newId(), month = again ? String(body.month) : monthFolder();
@@ -404,7 +404,7 @@ export async function cleaningReviewPhoto(b, body, origin) {
   const c = await ctx(b), r = c.cur;
   if (!canReview(r)) throw new HttpError(400, 'There is no cleaning to review right now.');
   const mime = String(body.mimeType || ''), size = Number(body.size);
-  if (!/^image\/[a-z0-9.+-]+$/i.test(mime)) throw new HttpError(400, 'Photos only, please.');
+  if (!/^image\/(?!svg)[a-z0-9.+-]+$/i.test(mime)) throw new HttpError(400, 'Photos only, please.');
   if (!(size > 0) || size > REVIEW_PHOTO_BYTES) throw new HttpError(400, 'That photo is too big (10 MB at most).');
   const old = reviewMonth(r, body), month = old || monthFolder();
   const tok = await driveToken(), folderId = await reviewFolder(tok, r, month, true);

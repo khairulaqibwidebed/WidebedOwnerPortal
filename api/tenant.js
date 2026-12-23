@@ -68,7 +68,7 @@ import { HttpError, pms, portal, getDoc, setDoc, deleteDoc, query, batchGet, low
 import { day, nightsOf } from './_data.js';
 import { cleaningInfo, requestCleaning, changeCleaning, cancelCleaning, cleaningSlip, cleaningPaid, cleaningCash, cleaningReviewPhoto, reviewCleaning } from './_cleaning.js';
 import { issuesInfo, raiseIssue, issuePhoto, issueChat, issueSend, issuePic } from './_issues.js';
-import { billsInfo, billSlip, billPaid, billDetail, rentMonthInfo, rentInvoiceInfo, receiptInfo } from './_bills.js';
+import { billsInfo, billSlip, billPaid, billDetail, proofFiles, rentMonthInfo, rentInvoiceInfo, receiptInfo } from './_bills.js';
 import { checkInInfo } from './_checkin.js';
 
 const scrypt = promisify(scryptCb);
@@ -369,6 +369,7 @@ export default async function handler(req, res) {
       case 'checkIn': { const { b } = await tenantOf(req); return send(res, 200, await checkInInfo(b)); }
       case 'bills': { const { b } = await tenantOf(req); return send(res, 200, await billsInfo(b)); }
       case 'bill': { const { b } = await tenantOf(req); return send(res, 200, await billDetail(b, body)); }
+      case 'proof': { const { b } = await tenantOf(req); return send(res, 200, await proofFiles(b, body)); }
       case 'billSlip': { const { b } = await tenantOf(req); return send(res, 200, await billSlip(b, body, String(req.headers.origin || ''))); }
       case 'billPaid': { const { b } = await tenantOf(req); await billPaid(b, body); return send(res, 200, await billsInfo(b)); }
       // Rent (15 Dec 2026, api/_rent.js): a month's page, its invoice figures (the portal draws the PDF), an RC receipt's printed values
