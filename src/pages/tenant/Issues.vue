@@ -5,6 +5,7 @@
       <div><h1 class="hi">Issues</h1><p class="soft">{{ summary }}</p></div>
       <button v-if="info && !open && info.canNew" type="button" class="btn report top" data-tour="report" @click="start"><span v-html="icon('plus', 20)"></span>Report an issue</button>
     </div>
+    <StaySwitcher />
     <Loader :loading="loading" :error="error" :count="2" :rows="3" @retry="load">
       <div v-if="info" class="stack" :class="{ switched }">
         <div v-if="msg" class="ok pop" role="status">✓ {{ msg }}</div>
@@ -74,6 +75,7 @@
 </template>
 
 <script>
+import StaySwitcher from '@/components/StaySwitcher.vue';
 import { fakeProgress } from '@/lib/progress.js';
 import Loader from '@/components/Loader.vue';
 import { readSeen } from '@/lib/issue-seen.js';
@@ -89,7 +91,7 @@ const AREA_ICON = { Bedroom: 'bed', 'Bathroom / Toilet': 'bath', 'Living room': 
 const PAST = ['Completed', 'Declined', 'Closed'];
 const blank = () => ({ title: '', area: '', body: '', phone: '' });
 export default {
-  components: { Loader },
+  components: { StaySwitcher, Loader },
   data() { return { loading: true, error: '', info: null, open: false, f: blank(), busy: false, formErr: '', msg: '', photos: [], folder: null, pct: 0, seen: readSeen(), tab: 'open', switched: false, AREA_ICON }; },
   computed: {
     openList() { return (this.info?.issues || []).filter(t => !PAST.includes(t.status)); },

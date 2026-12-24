@@ -7,7 +7,8 @@
       <!-- Dec 2026 redesign: booking card and door passcode side by side on desktops, the two tiles below -->
       <div v-if="s" class="stay-grid">
           <section class="hero">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap">
+            <StaySwitcher v-if="s.linked && s.linked.bookings.length > 1" hero />
+            <div v-if="!s.linked || s.linked.bookings.length < 2 || s.status !== 'Confirmed'" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap">
               <span style="font-weight: 600">{{ [s.unit, s.property].filter(Boolean).join(' · ') }}</span>
               <span class="tag" style="background: #ffffff2e; color: #fff">{{ s.status }}</span>
             </div>
@@ -54,6 +55,7 @@
 
 <script>
 import Loader from '@/components/Loader.vue';
+import StaySwitcher from '@/components/StaySwitcher.vue';
 import { stay, getStay } from '@/lib/stay.js';
 import { icon } from '@/lib/icons.js';
 import { demoing } from '@/lib/tour.js';
@@ -61,7 +63,7 @@ import { sampleStay } from '@/data/sample-checkin.js';
 import { dmy, rm, dayShort } from '@/lib/format.js';
 
 export default {
-  components: { Loader },
+  components: { Loader, StaySwitcher },
   data() { return { loading: !stay.s || !!stay.s._restored, error: '', showCode: false, barIn: false, dmy, rm }; },
   computed: {
     demo: () => demoing(),

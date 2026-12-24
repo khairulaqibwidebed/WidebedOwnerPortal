@@ -17,6 +17,10 @@
             <button type="button" class="btn" data-tour="pay" @click="startPay"><span v-html="icon('pay', 20)"></span>Pay bills</button>
           </section>
 
+          <!-- 24 Dec 2026 (Khairul): To pay first, then the other stays, then the switcher -->
+          <OtherStayBills v-if="!demo" />
+          <StaySwitcher />
+
           <!-- 15 Dec 2026 (Khairul, mockup G): To pay = bills and rent months that need paying or are being checked; Paid = the rest -->
           <div class="seg" role="tablist" aria-label="Bills" v-if="paidCount">
             <button type="button" role="tab" data-tour="tab-open" :class="{ on: tab === 'open' }" :aria-selected="String(tab === 'open')" @click="tab = 'open'">To pay ({{ openCount }})</button>
@@ -216,7 +220,9 @@ import Loader from '@/components/Loader.vue';
 import PayMethodSheet from '@/components/PayMethodSheet.vue';
 import Viewer from '@/components/Viewer.vue';
 import { proofItems } from '@/lib/proof.js';
-import { tcall, tenant } from '@/lib/tenant.js';
+import { tcall, bookingRef } from '@/lib/tenant.js';
+import OtherStayBills from '@/components/OtherStayBills.vue';
+import StaySwitcher from '@/components/StaySwitcher.vue';
 import { live } from '@/lib/live.js';
 import { rm } from '@/lib/format.js';
 import { demoing } from '@/lib/tour.js';
@@ -230,7 +236,7 @@ const short = (d, withYear) => (isDay(d) ? `${+d.slice(8, 10)} ${MON[+d.slice(5,
 const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
 
 export default {
-  components: { Loader, PayMethodSheet, Viewer },
+  components: { Loader, PayMethodSheet, Viewer, OtherStayBills, StaySwitcher },
   data() { return { loading: true, error: '', real: null, msg: '', paying: false, pick: {}, rentPick: {}, tab: 'open', rcView: null, rcBusy: '', rcError: '', method: '', acct: 0, abDir: 'ab-next', copied: '', sheet: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
   // The account box slides the way the picked tile is (a later bank from the right, an earlier one from the left)
   watch: {
@@ -290,7 +296,7 @@ export default {
       return out;
     },
     dueCount() { return this.payable.length + this.rentPayable.length; },
-    ref() { return tenant.s?.bookingNo || ''; },
+    ref() { return bookingRef(); },
     // Bank transfer: the branch's accounts (an older server sends only one, as bankName / accountNo) and the one picked
     accounts() {
       const p = this.info?.pay; if (!p) return [];

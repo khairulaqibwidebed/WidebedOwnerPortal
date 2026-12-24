@@ -31,17 +31,36 @@ async function post(body, token) {
 
 export async function tenantLogin(bookingNo, password) {
   const j = await post({ action: 'login', bookingNo, password });
-  tenant.s = { token: j.token, bookingNo: j.bookingNo, until: j.until };
+  // Other bookings on this login: pick = the booking on screen, pickNo = its booking no.
+  tenant.s = { token: j.token, bookingNo: j.bookingNo, until: j.until, ...(j.linked ? { pick: j.pick, pickNo: j.pickNo } : {}) };
   localStorage.setItem(KEY, JSON.stringify(tenant.s));
   return j;
+}
+
+// The booking no. of what is on screen (a payment reference), which may not be the one signed in with
+export const bookingRef = () => tenant.s?.pickNo || tenant.s?.bookingNo || '';
+// The server says which booking it showed (the first visit, or after one was removed)
+export function syncPick(id, no) {
+  if (!tenant.s || (tenant.s.pick || '') === id) return;
+  tenant.s = { ...tenant.s, pick: id, pickNo: no };
+  localStorage.setItem(KEY, JSON.stringify(tenant.s));
+}
+// Another booking on the login. The page is loaded again so nothing of the last unit is left on screen.
+export function pickBooking(id, no, to = '/t/stay') {
+  if (!tenant.s) return;
+  localStorage.setItem(KEY, JSON.stringify({ ...tenant.s, pick: id, pickNo: no }));
+  try { sessionStorage.removeItem('wb-draft'); sessionStorage.removeItem('wb-stay'); } catch { /* nothing kept */ }
+  window.location.assign(to);
 }
 
 // A tenant request. When the session no longer works (password reset, ended, signed out elsewhere) it is dropped and the
 // error carries signedOut: true so the page can send them to the sign-in page.
 export async function tcall(action, body = {}) {
   if (!tenant.s?.token) { const e = new Error('Please sign in again.'); e.signedOut = true; throw e; }
-  try { return await post({ action, ...body }, tenant.s.token); }
+  try { return await post({ action, ...(tenant.s.pick ? { booking: tenant.s.pick } : {}), ...body }, tenant.s.token); }
   catch (e) {
+    // The booking on screen was taken off the login: show the one the server picks
+    if (e.code === 'gone' && tenant.s?.pick) pickBooking('', '');
     if (e.status === 401 || ['inactive', 'ended', 'early'].includes(e.code)) { tenantSignOut(); e.signedOut = true; }
     throw e;
   }

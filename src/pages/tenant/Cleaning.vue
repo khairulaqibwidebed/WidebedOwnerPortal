@@ -8,6 +8,7 @@
     <Loader :loading="loading && !demo" :error="demo ? '' : error" :count="2" :rows="3" @retry="load">
       <div v-if="info" class="stack">
         <div class="page-head" v-if="!mode || !info.enabled"><h1 class="hi">Cleaning</h1><p class="soft">Ask for a cleaning of your unit during your stay.</p></div>
+        <StaySwitcher v-if="!mode || !info.enabled" />
         <div v-if="msg" class="ok pop" role="status">✓ {{ msg }}</div>
 
         <!-- The current (or last) request -->
@@ -277,12 +278,13 @@
 </template>
 
 <script>
+import StaySwitcher from '@/components/StaySwitcher.vue';
 import { fakeProgress } from '@/lib/progress.js';
 import Loader from '@/components/Loader.vue';
 import PayMethodSheet from '@/components/PayMethodSheet.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Viewer from '@/components/Viewer.vue';
-import { tcall, tenant } from '@/lib/tenant.js';
+import { tcall, bookingRef } from '@/lib/tenant.js';
 import { live } from '@/lib/live.js';
 import { keepDraft, takeDraft } from '@/lib/drafts.js';
 import { rm, dateTime } from '@/lib/format.js';
@@ -303,7 +305,7 @@ const STARS = ['', 'Poor', 'Not great', 'OK', 'Good', 'Excellent'];
 const blankReview = () => ({ open: false, stars: 0, hover: 0, comment: '', photos: [], folder: null, busy: false, pct: 0, error: '' });
 
 export default {
-  components: { Loader, ConfirmDialog, PayMethodSheet, Viewer },
+  components: { StaySwitcher, Loader, ConfirmDialog, PayMethodSheet, Viewer },
   data() { return { DOW, STARS, rv: blankReview(), view: null, loading: true, error: '', real: null, mode: '', f: blank(), page: 0, step: 0, busy: false, formErr: '', msg: '', ask: false, method: '', acct: 0, abDir: 'ab-next', copied: '', sheet: false, up: { busy: false, pct: 0, error: '', file: null, preview: '' }, rm }; },
   computed: {
     scene: () => scene(),
@@ -355,7 +357,7 @@ export default {
     bankAcct() { return this.accounts[this.acct] || this.accounts[0] || {}; },
     payee() { return this.method === 'bank' ? this.bankAcct.accountName || this.info?.pay?.accountName || '' : this.info?.pay?.accountName || ''; },
     amountText() { return (Number(this.r?.amount) || 0).toFixed(2); },
-    ref() { return tenant.s?.bookingNo || ''; }
+    ref() { return bookingRef(); }
   },
   // The account box slides the way the picked tile is (a later bank from the right, an earlier one from the left)
   watch: {
