@@ -14,7 +14,7 @@
 // Everything is read from the PMS with the server's own key and cut down to this owner's units. Nothing is written to the PMS.
 import { randomUUID } from 'node:crypto';
 import { HttpError, caller, ownerOf, pms, portal, setDoc, query, getDoc, driveToken, listFolder, payslipFolders, lower, myDay, monthsBack, send, fail, cached } from './_lib.js';
-import { load, day, nightsOf, fileLines, ticketOf, statementOf } from './_data.js';
+import { load, day, nightsOf, fileLines, ticketOf, beforeOwner, statementOf } from './_data.js';
 
 // Terms of Use / Privacy Notice: bump this date when the text changes so everyone is asked to agree again (KEEP IN STEP with src/lib/legal.js)
 const TERMS_VERSION = '2026-11-27-v1';
@@ -107,7 +107,7 @@ async function tickets(rows) {
   await Promise.all(rows.map(async r => {
     const list = await query(k, 'issues', [['type', 'EQUAL', 'customer'], ['unitId', 'EQUAL', r.id]], 300);
     for (const t of list) {
-      if (t.hideFromOwner === true || t.status === 'deleted') continue;
+      if (t.hideFromOwner === true || t.status === 'deleted' || beforeOwner(t, r.from)) continue;
       out.push({ id: t.id, unit: r.code, property: r.property, title: String(t.title || 'Maintenance').slice(0, 120), date: String(t.reportDate || '').slice(0, 10),
         status: TICKET[t.status] || 'In progress', hasFiles: !!t.driveFolderId });
     }

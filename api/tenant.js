@@ -35,6 +35,11 @@
 //   settings               -> { daysAfter, canEdit }
 //   saveSettings { daysAfter } -> { daysAfter }   Directors, or the 'Tenant portal settings' tick (tenantPortal.edit) in the PMS
 //
+// Other bookings on one login (24 Dec 2026, api/_links.js): the tenant signs in with the main booking's no. and password and sees
+//   the attached bookings too. Every tenant request then carries { booking: <booking id> } = the one on screen;
+//   otherBills -> what the others owe. Staff: links { bookingId }, linkAdd { bookingId, bookingIds },
+//   linkRemove { bookingId, otherId }. Same roles as reset, for every booking touched.
+//
 // Where things are kept (the PORTAL Firestore; its rules refuse every browser request, so only this server reads them):
 //   tenantPasswords/{bookingId}  { hash, v, issuedAt, issuedBy, via, bookingNo }   hash = scrypt with its own salt; v goes up on
 //                                every reset, and a session made with an older v stops working (old phones are logged out)
@@ -68,8 +73,9 @@ import { HttpError, pms, portal, getDoc, setDoc, deleteDoc, query, batchGet, low
 import { day, nightsOf } from './_data.js';
 import { cleaningInfo, requestCleaning, changeCleaning, cancelCleaning, cleaningSlip, cleaningPaid, cleaningCash, cleaningReviewPhoto, reviewCleaning } from './_cleaning.js';
 import { issuesInfo, raiseIssue, issuePhoto, issueChat, issueSend, issuePic } from './_issues.js';
-import { billsInfo, billSlip, billPaid, billDetail, rentMonthInfo, rentInvoiceInfo, receiptInfo } from './_bills.js';
+import { billsInfo, billSlip, billPaid, billDetail, proofFiles, rentMonthInfo, rentInvoiceInfo, receiptInfo } from './_bills.js';
 import { checkInInfo } from './_checkin.js';
+import { linkedIds, mainOf, liveBookings, currentOf, spanOf, bookingRow, addLinks, removeLink } from './_links.js';
 
 const scrypt = promisify(scryptCb);
 const DEFAULT_DAYS_AFTER = 30, DEFAULT_DAYS_BEFORE = 7, MAX_DAYS_AFTER = 365, MAX_DAYS_BEFORE = 60;
@@ -171,13 +177,48 @@ function readToken(req) {
   if (!p?.b || !(p.exp > Date.now())) throw new TenantError(401, 'Your session has ended. Please sign in again.', { code: 'signin' });
   return p;
 }
-// The signed-in tenant's booking, checked again: same password version, not cancelled, inside the window
-async function tenantOf(req) {
+// The signed-in tenant's booking, checked again: same password version, not cancelled, inside the window. With other bookings
+// attached, the one named in the request must be on the login NOW (a removed one is cut off at once).
+async function tenantOf(req, body = {}) {
   const p = readToken(req);
-  const [pw, b, set] = await Promise.all([getDoc(portal(), `tenantPasswords/${p.b}`), bookingById(p.b), settings()]);
+  const [pw, main, set, ids] = await Promise.all([getDoc(portal(), `tenantPasswords/${p.b}`), bookingById(p.b), settings(), linkedIds(p.b)]);
   if (!pw || pw.v !== p.v) throw new TenantError(401, 'Your password was changed. Please sign in with the new one.', { code: 'signin' });
-  const w = openFor(b, set);
-  return { b, w };
+  const gone = () => new TenantError(403, 'That booking is no longer on your login.', { code: 'gone' });
+  if (!ids.length) {
+    const w = openFor(main, set);
+    if (body.booking && body.booking !== p.b) throw gone();
+    return { b: main, w, set };
+  }
+  const list = await stayList(main, p.b, ids), w = openSpan(list, set);
+  const b = body.booking ? list.find(x => x.id === body.booking) : currentOf(list, myDay());
+  if (!b) throw gone();
+  return { b, w, set, list };
+}
+// The main booking (unless cancelled) with the attached ones, oldest arrival first
+async function stayList(main, mainId, ids) {
+  const own = main && !cancelled(main) ? [{ ...main, id: mainId }] : [];
+  return [...own, ...(await liveBookings(ids))].sort((a, b) => day(a.arrival).localeCompare(day(b.arrival)));
+}
+function openSpan(list, set, today = myDay()) {
+  const w = spanOf(list, set, windowOf);
+  if (!w) throw new TenantError(403, 'This booking is not active. Please contact Widebed.', { code: 'inactive' });
+  if (today < w.from) throw new TenantError(403, `Your login opens on ${dmy(w.from)}.`, { code: 'early', from: w.from });
+  if (today > w.until) throw new TenantError(403, 'Your access has ended. Please contact Widebed if you need anything.', { code: 'ended' });
+  return w;
+}
+// The sign-in window of a booking's login, its attached bookings counted
+async function loginWindow(b, set) {
+  const ids = await linkedIds(b.id);
+  return ids.length ? spanOf(await stayList(b, b.id, ids), set, windowOf) : windowOf(b, set.daysAfter, set.daysBefore);
+}
+// New cleanings and reports only for a stay whose own window is open (an account also shows older and later ones)
+async function actingOn(req, body) {
+  const t = await tenantOf(req, body);
+  if (t.list) {
+    const w = windowOf(t.b, t.set.daysAfter, t.set.daysBefore), today = myDay();
+    if (!w || today < w.from || today > w.until) throw new TenantError(403, w && today < w.from ? `This opens for this unit on ${dmy(w.from)}.` : 'This stay has ended, so this is closed for it.', { code: 'not_open' });
+  }
+  return t;
 }
 
 // ---------- wrong-password counting (same as api/login-guard.js) ----------
@@ -202,7 +243,9 @@ async function login(req, body) {
   const lockedNow = Math.max(lockOf(n, now), lockOf(i, now));
   if (lockedNow) throw new TenantError(423, lockedMsg(lockedNow), { code: 'locked' });
 
-  const b = await bookingByNo(no);
+  let b = await bookingByNo(no);
+  // A cancelled main booking still signs in while a booking attached to it is live
+  if (!b) for (const x of await query(pms(), 'offlineBookings', [['bookingNo', 'EQUAL', no]], 10)) if ((await linkedIds(x.id)).length) { b = x; break; }
   const pw = b ? await getDoc(portal(), `tenantPasswords/${b.id}`) : null;
   // An unknown booking no. and a wrong password look the same, and both count
   if (!pw || !(await checkPassword(password, pw.hash))) {
@@ -212,9 +255,13 @@ async function login(req, body) {
     throw new TenantError(401, 'Booking no. or password is not right.', { left: MAX_NO - bn.count });
   }
   if (n) await deleteDoc(portal(), nPath).catch(() => {});
-  const w = openFor(b, await settings());
-  const t = makeToken(b.id, pw.v, w.until);
-  return { token: t.token, bookingNo: b.bookingNo || no, until: w.until };
+  const set = await settings(), ids = await linkedIds(b.id);
+  if (ids.length) {
+    const list = await stayList(b, b.id, ids), w = openSpan(list, set), first = currentOf(list, myDay());
+    return { token: makeToken(b.id, pw.v, w.until).token, bookingNo: b.bookingNo || no, until: w.until, linked: true, pick: first.id, pickNo: first.bookingNo || '' };
+  }
+  const w = openFor(b, set);
+  return { token: makeToken(b.id, pw.v, w.until).token, bookingNo: b.bookingNo || no, until: w.until };
 }
 
 // ---------- My stay ----------
@@ -334,6 +381,33 @@ async function notifyAutomation(b, password, link, w) {
   try { await sendLoginEmailNow(b, password, link, w); } catch { /* best-effort */ }
 }
 
+// Staff and the other bookings on a login. Every booking touched must be one the person may reset passwords for.
+async function linkStaff(req, s, body) {
+  const set = await settings(), today = myDay(), id = String(body.bookingId || '');
+  const b = await bookingById(id);
+  if (!b) throw new HttpError(404, 'Booking not found.');
+  const mayAll = list => list.every(x => canReset(s, x));
+  const info = async () => {
+    const [under, ids] = await Promise.all([mainOf(id), linkedIds(id)]);
+    const list = await liveBookings(ids), main = under ? await bookingById(under) : null;
+    return { under: main ? bookingRow({ ...main, id: under }, today) : null, bookings: list.map(x => bookingRow(x, today)), canManage: mayAll([b, ...list]) };
+  };
+  if (body.action === 'links') return info();
+  if (!mayAll([b, ...(await liveBookings(await linkedIds(id)))])) throw new HttpError(403, 'Only Directors and Operations (for their own properties) can change this.');
+  const by = String(s.name || '').slice(0, 120);
+  if (body.action === 'linkAdd') {
+    const ids = [...new Set(Array.isArray(body.bookingIds) ? body.bookingIds : [])].map(String);
+    const add = await Promise.all(ids.map(bookingById));
+    if (cancelled(b)) throw new HttpError(400, 'This booking is cancelled.');
+    if (add.some(x => !x)) throw new HttpError(404, 'Booking not found.');
+    if (add.some(cancelled)) throw new HttpError(400, 'A cancelled booking cannot be added.');
+    if (!mayAll(add)) throw new HttpError(403, 'You can add only bookings of your own properties.');
+    await addLinks(id, ids, by);
+  }
+  if (body.action === 'linkRemove') await removeLink(id, String(body.otherId || ''), by);
+  return info();
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
@@ -343,38 +417,48 @@ export default async function handler(req, res) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     switch (body.action) {
       case 'login': return send(res, 200, await login(req, body));
-      case 'stay': { const { b, w } = await tenantOf(req); return send(res, 200, { stay: await stay(b, w) }); }
+      case 'stay': {
+        const { b, w, list } = await tenantOf(req, body), today = myDay();
+        return send(res, 200, { stay: { ...(await stay(b, w)), ...(list ? { linked: { current: b.id, bookings: list.map(x => bookingRow(x, today)) } } : {}) } });
+      }
+      // What the OTHER bookings on the login still owe, for the Bills page and the stay switcher
+      case 'otherBills': {
+        const { b, list } = await tenantOf(req, body), today = myDay();
+        const others = await Promise.all((list || []).filter(x => x.id !== b.id).map(async x => ({ ...bookingRow(x, today), toPay: (await billsInfo(x)).toPay })));
+        return send(res, 200, { others: others.filter(x => x.toPay > 0) });
+      }
       // Stage 2 (2 Dec 2026): Cleaning (api/_cleaning.js). Every change answers with the page's fresh state.
-      case 'cleaning': { const { b } = await tenantOf(req); return send(res, 200, await cleaningInfo(b)); }
+      case 'cleaning': { const { b } = await tenantOf(req, body); return send(res, 200, await cleaningInfo(b)); }
       case 'cleaningRequest': case 'cleaningChange': case 'cleaningCancel': case 'cleaningPaid': case 'cleaningCash': case 'cleaningReview': {
-        const { b } = await tenantOf(req);
+        const { b } = await (['cleaningRequest', 'cleaningChange'].includes(body.action) ? actingOn : tenantOf)(req, body);
         const run = { cleaningRequest: requestCleaning, cleaningChange: changeCleaning, cleaningCancel: cancelCleaning, cleaningPaid, cleaningCash, cleaningReview: reviewCleaning }[body.action];
         await run(b, body);
         return send(res, 200, await cleaningInfo(b));
       }
-      case 'cleaningSlip': { const { b } = await tenantOf(req); return send(res, 200, await cleaningSlip(b, body, String(req.headers.origin || ''))); }
+      case 'cleaningSlip': { const { b } = await tenantOf(req, body); return send(res, 200, await cleaningSlip(b, body, String(req.headers.origin || ''))); }
       // 8 Dec 2026: the tenant's review once a cleaning is Done (stars, comment, photos)
-      case 'cleaningReviewPhoto': { const { b } = await tenantOf(req); return send(res, 200, await cleaningReviewPhoto(b, body, String(req.headers.origin || ''))); }
+      case 'cleaningReviewPhoto': { const { b } = await tenantOf(req, body); return send(res, 200, await cleaningReviewPhoto(b, body, String(req.headers.origin || ''))); }
 
       // Issues (4 Dec 2026): the tenant's reports become PMS tickets hidden from the owner (api/_issues.js)
-      case 'issues': { const { b } = await tenantOf(req); return send(res, 200, await issuesInfo(b)); }
-      case 'issuePhoto': { const { b } = await tenantOf(req); return send(res, 200, await issuePhoto(b, body, String(req.headers.origin || ''))); }
+      case 'issues': { const { b } = await tenantOf(req, body); return send(res, 200, await issuesInfo(b)); }
+      case 'issuePhoto': { const { b } = await actingOn(req, body); return send(res, 200, await issuePhoto(b, body, String(req.headers.origin || ''))); }
       case 'issueChat': case 'issueSend': case 'issuePic': {
-        const { b } = await tenantOf(req);
+        const { b } = await tenantOf(req, body);
         return send(res, 200, await { issueChat, issueSend, issuePic }[body.action](b, body));
       }
-      case 'issueRaise': { const { b } = await tenantOf(req); await raiseIssue(b, body); return send(res, 200, await issuesInfo(b)); }
+      case 'issueRaise': { const { b } = await actingOn(req, body); await raiseIssue(b, body); return send(res, 200, await issuesInfo(b)); }
 
       // Utility bills (7 Dec 2026): bills Operations save in the PMS; paid by QR or bank transfer with a receipt (api/_bills.js)
-      case 'checkIn': { const { b } = await tenantOf(req); return send(res, 200, await checkInInfo(b)); }
-      case 'bills': { const { b } = await tenantOf(req); return send(res, 200, await billsInfo(b)); }
-      case 'bill': { const { b } = await tenantOf(req); return send(res, 200, await billDetail(b, body)); }
-      case 'billSlip': { const { b } = await tenantOf(req); return send(res, 200, await billSlip(b, body, String(req.headers.origin || ''))); }
-      case 'billPaid': { const { b } = await tenantOf(req); await billPaid(b, body); return send(res, 200, await billsInfo(b)); }
+      case 'checkIn': { const { b } = await tenantOf(req, body); return send(res, 200, await checkInInfo(b)); }
+      case 'bills': { const { b } = await tenantOf(req, body); return send(res, 200, await billsInfo(b)); }
+      case 'bill': { const { b } = await tenantOf(req, body); return send(res, 200, await billDetail(b, body)); }
+      case 'proof': { const { b } = await tenantOf(req, body); return send(res, 200, await proofFiles(b, body)); }
+      case 'billSlip': { const { b } = await tenantOf(req, body); return send(res, 200, await billSlip(b, body, String(req.headers.origin || ''))); }
+      case 'billPaid': { const { b } = await tenantOf(req, body); await billPaid(b, body); return send(res, 200, await billsInfo(b)); }
       // Rent (15 Dec 2026, api/_rent.js): a month's page, its invoice figures (the portal draws the PDF), an RC receipt's printed values
-      case 'rentMonth': { const { b } = await tenantOf(req); return send(res, 200, await rentMonthInfo(b, body)); }
-      case 'rentInvoice': { const { b } = await tenantOf(req); return send(res, 200, await rentInvoiceInfo(b, body)); }
-      case 'receipt': { const { b } = await tenantOf(req); return send(res, 200, await receiptInfo(b, body)); }
+      case 'rentMonth': { const { b } = await tenantOf(req, body); return send(res, 200, await rentMonthInfo(b, body)); }
+      case 'rentInvoice': { const { b } = await tenantOf(req, body); return send(res, 200, await rentInvoiceInfo(b, body)); }
+      case 'receipt': { const { b } = await tenantOf(req, body); return send(res, 200, await receiptInfo(b, body)); }
 
       case 'issue': {
         const key = String(req.headers['x-automation-key'] || ''), want = secret('TENANT_AUTOMATION_KEY');
@@ -394,7 +478,7 @@ export default async function handler(req, res) {
         const s = await staffOf(req), b = await bookingById(String(body.bookingId || ''));
         if (!b) throw new HttpError(404, 'Booking not found.');
         if (s.role !== 'director' && !['branchDirector', 'operations'].includes(s.role) && body.action === 'reset') throw new HttpError(403, 'Only Directors and Operations can reset tenant passwords.');
-        const set = await settings(), w = windowOf(b, set.daysAfter, set.daysBefore), ok = canReset(s, b), no = b.bookingNo || '';
+        const set = await settings(), w = await loginWindow(b, set), ok = canReset(s, b), no = b.bookingNo || '';
         if (body.action === 'status') {
           const pw = await getDoc(portal(), `tenantPasswords/${b.id}`);
           // True only for the booking's CURRENT arrival date — the automation writes this field each time it sends, so a
@@ -412,6 +496,11 @@ export default async function handler(req, res) {
         const password = await issueFor(b, s.name, 'staff'), link = linkOf(req, no);
         await notifyAutomation(b, password, link, w);
         return send(res, 200, { bookingNo: no, password, link, loginFrom: w?.from || '', loginUntil: w?.until || '' });
+      }
+
+      case 'links': case 'linkAdd': case 'linkRemove': {
+        const s = await staffOf(req);
+        return send(res, 200, await linkStaff(req, s, body));
       }
 
       case 'sendLoginEmail': {

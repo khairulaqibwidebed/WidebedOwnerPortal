@@ -9,6 +9,8 @@ const routes = [
   // Owners and tenants sign in on separate pages (Dec 2026 redesign)
   { path: '/login', component: () => import('@/pages/Login.vue'), meta: { public: true } },
   { path: '/register', component: () => import('@/pages/Register.vue'), meta: { public: true } },
+  // The password email's link (api/register.js): open whether or not someone is signed in on this device
+  { path: '/set-password', component: () => import('@/pages/SetPassword.vue'), meta: { public: true, open: true } },
   { path: '/verify', component: () => import('@/pages/Verify.vue'), meta: { verify: true } },
   { path: '/', redirect: '/home' },
   { path: '/home', component: () => import('@/pages/Home.vue'), meta: { title: 'Home' } },

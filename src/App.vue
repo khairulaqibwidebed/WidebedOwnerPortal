@@ -105,7 +105,7 @@ export default {
   },
   computed: {
     // The address is read directly: the router has not settled yet while the sign-in is being checked
-    bootShell() { return !/^\/(login|register|verify|terms|accept-terms|t\/login)\b/.test(window.location.pathname); },
+    bootShell() { return !/^\/(login|register|set-password|verify|terms|accept-terms|t\/login)\b/.test(window.location.pathname); },
     ready() { return session.ready; },
     inApp() { return !!session.user && session.verified && !this.$route.meta.gate && !this.$route.meta.tenant && !this.$route.meta.public && !this.$route.meta.bare; },
     inTenant() { return !!this.$route.meta.tenant; },

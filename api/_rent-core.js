@@ -13,10 +13,22 @@ export const RENT_TERMS = [
   { value: 'Yearly', key: 'long', label: 'Yearly Lease' }
 ];
 export const rentTermLabel = v => RENT_TERMS.find(x => x.value === v)?.label || v || '';
+// Copy of the PMS src/lib/lease-term.js (23 Dec 2026, KEEP IN STEP): a stay that reaches the same date next month is a whole
+// month even under 30 nights (31 Jan - 28 Feb, 1 Feb - 1 Mar), so it counts as 30: a Monthly Lease
+function oneMonthOn(arrival) {
+  const [y, m, d] = String(arrival).slice(0, 10).split('-').map(Number);
+  const last = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  const day = d === last(y, m) ? last(y, m + 1) : Math.min(d, last(y, m + 1));
+  return new Date(Date.UTC(y, m, day)).toISOString().slice(0, 10);
+}
+export const leaseNights = (a, d) => {
+  const n = a && d ? Math.max(0, Math.round((Date.parse(d) - Date.parse(a)) / 864e5)) : 0;
+  return n > 0 && n < 30 && String(d).slice(0, 10) >= oneMonthOn(a) ? 30 : n;
+};
 export function termOf(b) {
   const t = RENT_TERMS.find(x => x.value === b?.rentType);
   if (t) return t.key;
-  const n = Number(b?.nights) || (b?.arrival && b?.departure ? Math.round((Date.parse(b.departure) - Date.parse(b.arrival)) / 864e5) : 0);
+  const n = b?.arrival && b?.departure ? leaseNights(b.arrival, b.departure) : Number(b?.nights) || 0;
   return n < 30 ? 'short' : n < 365 ? 'mid' : 'long';
 }
 // ---- src/lib/booking-settings.js ----
@@ -161,6 +173,8 @@ function monthsRaw(arrival, departure, rent, fullLast = false, { monthly = false
   if (monthly) {
     const plus = (d, n) => iso(new Date(Date.parse(d) + n * 86400000));
     const total = Math.round((Date.parse(departure) - Date.parse(arrival)) / 86400000);
+    // A stay under 30 nights that got here covers a whole calendar month: one full month
+    if (total < 30) return [{ label: 'Month 1', from: arrival, to: departure, days: 0, rent: num(rent) }];
     for (let i = 0, at = arrival; i * 30 < total && i < 120; i++) {
       const nights = Math.min(30, total - i * 30), to = plus(arrival, i * 30 + nights);
       out.push({ label: `Month ${i + 1}`, from: at, to, days: nights < 30 ? nights : 0, rent: num(nights < 30 ? rent / 30 * nights : rent) });
@@ -180,12 +194,11 @@ function monthsRaw(arrival, departure, rent, fullLast = false, { monthly = false
   }
   return out;
 }
-const nightsOf = (a, d) => (a && d ? Math.round((Date.parse(d) - Date.parse(a)) / 86400000) : 0);
 // 24 Nov 2026 (Khairul): a lease's months, the same for the invoice, the booking's Payments tab, the Bookings list and the
 // offline payment form. b = { arrival, departure, earlyTermination }; rent = the monthly rent. [] for a stay under 30 nights.
 // Each: { m: 'YYYY-MM' the month starts in (payments' For month and month charges use it), label, from, to, days, rent }.
 export function leaseMonths(b, rent) {
-  const n = nightsOf(b?.arrival, b?.departure);
+  const n = leaseNights(b?.arrival, b?.departure);
   if (n < 30) return [];
   const et = b.earlyTermination && b.earlyTermination.date ? b.earlyTermination : null;
   return monthsOf(b.arrival, b.departure, Number(rent) || 0, et?.type === 'sudden', { monthly: n < 365 && !et, extraNight: !!b.extraNight })
@@ -244,13 +257,14 @@ export const chargeLabel = c => {
 
 export function invoiceOf(b, t, { propertyName = '', unitCode = '', unitType = '', propertyAddress = '', fees = null } = {}) {
   const nights = b.arrival && b.departure ? Math.round((Date.parse(b.departure) - Date.parse(b.arrival)) / 86400000) : null;
-  const longTerm = nights != null && nights >= 30;
+  const termN = b.arrival && b.departure ? leaseNights(b.arrival, b.departure) : null;
+  const longTerm = termN != null && termN >= 30;
   const rental = num(longTerm ? (b.monthlyRent || b.rental) : b.rental);
   // 20 Nov 2026 (Khairul): a stay longer than one month gets a page per month after the summary page. Months run from the
   // move-in date (19 Oct - 19 Nov is month 1, 19 Nov - 19 Dec month 2); a last part month is charged by days (rent / 30 x days).
   // 20 Nov 2026: the deposit and fees are month charges too (older bookings: their old fields on the check-in month, see allMonthCharges).
   const et = b.earlyTermination && b.earlyTermination.date ? b.earlyTermination : null;
-  const months = longTerm && rental > 0 ? monthsOf(b.arrival, b.departure, rental, et?.type === 'sudden', { monthly: nights < 365 && !et, extraNight: !!b.extraNight }) : [];   // 24 Nov 2026: Monthly Lease in whole months
+  const months = longTerm && rental > 0 ? monthsOf(b.arrival, b.departure, rental, et?.type === 'sudden', { monthly: termN < 365 && !et, extraNight: !!b.extraNight }) : [];   // 24 Nov 2026: Monthly Lease in whole months
   // 20 Nov 2026: extra charges added to a month on the booking (Portfolio > Bookings > Total Payments), b.monthCharges
   // { 'YYYY-MM': [{ key, label, amount, note }] }. On a multi-month invoice each goes on the month that starts in that
   // calendar month (a later calendar month with no invoice month of its own goes on the last one).
@@ -287,7 +301,7 @@ export function invoiceOf(b, t, { propertyName = '', unitCode = '', unitType = '
   return {
     months: months.length > 1 ? months : [], monthlyRent, perNight,
     propertyName: propertyName || b.propertyName || '', propertyAddress,
-    tenant: [['Name', t?.name], ['Email', t?.email], ['Phone number', t?.phone]],
+    tenant: [['Name', t?.name], ['Email', t?.email], ['Phone number', t?.phone], ['Company name', t?.company]],
     property: [['Property', propertyName || b.propertyName], ['Unit', unitCode || b.unitCode], ['Type', unitType]],
     terms: [['Type of rent', rentTermLabel(b.rentType)], ['Move-in date', day(b.arrival)], ['Move-out date', day(b.departure)], ['Total nights', nights == null || nights < 0 ? '' : String(nights)],
       ...(perNight != null ? [['Rate per night', `${money(perNight)} (total for ${nights} night${nights === 1 ? '' : 's'}: ${money(amounts[0]?.[1])})`]] : []),

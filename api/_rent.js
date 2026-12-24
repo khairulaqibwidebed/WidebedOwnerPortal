@@ -34,7 +34,7 @@ const tenantRent = p => (Array.isArray(p.tenantRent) ? p.tenantRent : []);
 
 // Every lease month with what is due, paid and waiting. null for a stay under 30 nights (no months: paid as one amount).
 export function rentState(b, pays, today = myDay()) {
-  if (nightsOf(b) < 30) return null;
+  if (R.leaseNights(b?.arrival, b?.departure) < 30) return null;
   const ms = R.leaseMonths(leaseOf(b), Number(b.monthlyRent) || 0);
   if (!ms.length) return null;
   const rows = ms.map((x, i) => ({ i, key: R.leaseKey(ms, i), x, charges: [], paid: 0, waiting: 0, receipts: [] }));
@@ -121,7 +121,7 @@ export async function rentMonth(k, b, pays, body) {
     // 15 Dec 2026 (mockup H): how many lease months this payment pays, so its receipt can say "for 3 months"
     const months = new Set(R.duePaidParts(p).filter(q => q.amount > 0).map(q => R.leaseSlot(st.ms, q.m))).size;
     return amount > 0 && PAY_TEXT[p.status] ? { date: p.date || '', mode: p.mode || '', amount, status: PAY_TEXT[p.status], receiptNo: p.status === 'Checked' ? p.receiptNo || '' : '',
-      months, reason: rej ? String(p.rejectReason || '').slice(0, 500) : '' } : null;
+      months, reason: rej ? String(p.rejectReason || '').slice(0, 500) : '', proof: p.source === 'tenantPortal' && p.docsLink ? p.id : '' } : null;
   }).filter(Boolean).sort((p, q) => String(q.date).localeCompare(String(p.date)));
   const receipts = await receiptList(k, [...m.receipts, ...payments.map(p => p.receiptNo)]);
   // Each payment carries its receipt (number and the receipt's own amount)
@@ -159,8 +159,10 @@ const propertyAddressOf = p => {
 export async function rentInvoice(k, b, pays, body) {
   const st = rentState(b, pays), m = st?.months.find(x => x.key === String(body.key || ''));
   if (!m || !m.invoice) throw new HttpError(404, 'The invoice is only for this month and next month.');
-  const [contact, unit, prop, feeDoc, defs] = await Promise.all([
-    getDoc(k, b.tenantId ? `tenants/${b.tenantId}/private/contact` : `offlineBookings/${b.id}/private/contact`).catch(() => null),
+  const who = b.tenantId ? `tenants/${b.tenantId}` : `offlineBookings/${b.id}`;
+  const [contact, main, unit, prop, feeDoc, defs] = await Promise.all([
+    getDoc(k, `${who}/private/contact`).catch(() => null),
+    getDoc(k, `${who}/private/main`).catch(() => null),   // only the company name is taken from it
     b.unitId ? getDoc(k, `units/${b.unitId}`).catch(() => null) : null,
     b.propertyId ? getDoc(k, `properties/${b.propertyId}`).catch(() => null) : null,
     getDoc(k, 'config/bookingFees').catch(() => null),
@@ -168,7 +170,7 @@ export async function rentInvoice(k, b, pays, body) {
   const pick = key => (typeof defs?.[key] === 'string' && defs[key].trim() ? defs[key] : R.INVOICE_DEFAULTS[key]);
   const fees = (Array.isArray(feeDoc?.fees) ? feeDoc.fees : []).filter(f => f && typeof f.id === 'string').map(f => ({ id: f.id, mode: f.mode || {} }));
   const inv = R.invoiceOf({ ...b, ...leaseOf(b), monthlyRent: b.monthlyRent, feesInPayments: true, monthCharges: cleanCharges(R.allMonthCharges(b)) },
-    { name: String(contact?.name || ''), email: String(contact?.email || ''), phone: String(contact?.phone || '') },
+    { name: String(contact?.name || ''), email: String(contact?.email || ''), phone: String(contact?.phone || ''), company: String(main?.company || '') },
     { propertyName: b.propertyName || '', unitCode: b.unitCode || b.unitId || '', unitType: unit?.info?.type || '', propertyAddress: propertyAddressOf(prop), fees });
   const terms = typeof b.invoiceTerms?.text === 'string' && b.invoiceTerms.text.trim() ? b.invoiceTerms.text : pick('terms');
   return { inv, only: inv.months.length > 1 ? m.i : null, header: pick('header'), terms, bank: pick('bank'), folio: b.bookingNo || '' };

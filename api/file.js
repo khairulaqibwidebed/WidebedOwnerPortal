@@ -9,7 +9,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { HttpError, caller, ownerOf, driveToken, fileMeta, payslipFolders, dg, DRIVE_API, fail, pms, getDoc } from './_lib.js';
 import { load, ticketOf, statementOf } from './_data.js';
-import { folderIdOf, signFile } from './_bills.js';
+import { folderIdOf, signFile, signProof } from './_bills.js';
 import { signReviewFile } from './_cleaning.js';
 import { signGuideFile } from './_checkin.js';
 
@@ -45,9 +45,19 @@ async function resized(tok, file, link, w, parents, webp = false) {
   } catch { return null; }
 }
 
+// 23 Dec 2026 (security): only these open inside the page. Anything else (an SVG or HTML file can run script as this site)
+// is sent as a plain download, whatever Drive says it is.
+const INLINE = /^(image\/(jpeg|png|gif|webp|bmp|heic|heif|avif)|video\/[a-z0-9.+-]+|application\/pdf)$/i;
+export function setFileHeaders(res, type, { name = '', download = false } = {}) {
+  const safe = INLINE.test(type || '');
+  res.setHeader('Content-Type', safe ? type : 'application/octet-stream');
+  res.setHeader('Content-Disposition', `${safe && !download ? 'inline' : 'attachment'}${name ? `; filename*=UTF-8''${encodeURIComponent(name)}` : ''}`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+}
+
 function sendPhoto(res, t) {
   res.status(200);
-  res.setHeader('Content-Type', t.type);
+  setFileHeaders(res, t.type);
   res.setHeader('Content-Length', t.buf.length);
   res.setHeader('Cache-Control', 'private, max-age=3600');
   res.end(t.buf);
@@ -78,8 +88,7 @@ async function guideFile(req, res, u, file) {
   }
   const r = await dg(`${DRIVE_API}/files/${file}?alt=media&supportsAllDrives=true`, tok, { headers: { 'Accept-Encoding': 'identity', ...(range ? { Range: range } : {}) } });
   res.status(r.status);
-  res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
-  res.setHeader('Content-Disposition', 'inline');
+  setFileHeaders(res, meta.mimeType);
   res.setHeader('Cache-Control', 'private, max-age=300');
   res.setHeader('Accept-Ranges', 'bytes');
   for (const h of ['content-length', 'content-range']) if (r.headers.get(h)) res.setHeader(h, r.headers.get(h));
@@ -93,7 +102,10 @@ const TENANT_KINDS = {
   bill: { sign: signFile, ended: 'This link has ended. Open the bill again.',
     folder: async id => { const bill = await getDoc(pms(), `utilityBills/${id}`); return folderIdOf(bill?.driveFolder || bill?.invoiceLink); } },
   review: { sign: signReviewFile, ended: 'This link has ended. Open the Cleaning page again.',
-    folder: async id => String((await getDoc(pms(), `cleaningRequests/${id}`))?.tenantReview?.driveFolderId || '') }
+    folder: async id => String((await getDoc(pms(), `cleaningRequests/${id}`))?.tenantReview?.driveFolderId || '') },
+  // 23 Dec 2026: what the tenant attached to their own payment (api/_bills.js proofFiles picks and signs the files)
+  proof: { sign: signProof, ended: 'This link has ended. Open the payment again.', finance: true,
+    folder: async id => folderIdOf((await getDoc(pms(), `offlinePayments/${id}`))?.docsLink) }
 };
 async function billFile(req, res, u, billId, file, kind = 'bill') {
   const K = TENANT_KINDS[kind];
@@ -106,8 +118,11 @@ async function billFile(req, res, u, billId, file, kind = 'bill') {
   const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : 0, small = w && !u.searchParams.has('dl') && !req.headers.range;
   const hit = small && kept.get(`${file}|${w}|webp`);
   if (hit && Date.now() - hit.at < KEEP_MS && folder && hit.parents.includes(folder)) return sendPhoto(res, hit);
-  const tok = await driveToken();
-  const meta = await (await dg(`${DRIVE_API}/files/${file}?fields=id,name,mimeType,size,parents,thumbnailLink&supportsAllDrives=true`, tok)).json();
+  const metaOf = async tok => (await dg(`${DRIVE_API}/files/${file}?fields=id,name,mimeType,size,parents,thumbnailLink&supportsAllDrives=true`, tok)).json();
+  // A payment proof is on the Accounting Drive, or on the company Drive when it was sent before the switch
+  let tok = await driveToken(K.finance ? 'finance' : undefined), meta;
+  try { meta = await metaOf(tok); }
+  catch (e) { if (!K.finance) throw e; tok = await driveToken(); meta = await metaOf(tok); }
   if (!folder || !(meta.parents || []).includes(folder)) throw new HttpError(404, 'Not found.');
   if (small && /^image\//.test(meta.mimeType || '')) {
     const t = await resized(tok, file, meta.thumbnailLink, w, meta.parents, true);
@@ -115,8 +130,7 @@ async function billFile(req, res, u, billId, file, kind = 'bill') {
   }
   const r = await dg(`${DRIVE_API}/files/${file}?alt=media&supportsAllDrives=true`, tok, { headers: { 'Accept-Encoding': 'identity', ...(req.headers.range ? { Range: req.headers.range } : {}) } });
   res.status(r.status);
-  res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
-  res.setHeader('Content-Disposition', `${u.searchParams.has('dl') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(meta.name || 'file')}`);
+  setFileHeaders(res, meta.mimeType, { name: meta.name || 'file', download: u.searchParams.has('dl') });
   res.setHeader('Cache-Control', 'private, max-age=300');
   res.setHeader('Accept-Ranges', 'bytes');
   for (const h of ['content-length', 'content-range']) if (r.headers.get(h)) res.setHeader(h, r.headers.get(h));
@@ -132,7 +146,7 @@ export default async function handler(req, res) {
     const w = WIDTHS.has(Number(u.searchParams.get('w'))) ? Number(u.searchParams.get('w')) : PHOTO_WIDTH;
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(f)) throw new HttpError(400, 'Bad request.');
     if (kind === 'checkin') return await guideFile(req, res, u, f);
-    if (kind === 'bill' || kind === 'review') return await billFile(req, res, u, id, f, kind);
+    if (kind === 'bill' || kind === 'review' || kind === 'proof') return await billFile(req, res, u, id, f, kind);
     const user = await caller(req, u.searchParams.get('t') || '');
     const [owner] = await Promise.all([ownerOf(user), user.check]);   // the account check runs alongside the owner's reads
     const { rows } = await load(owner);
@@ -174,8 +188,7 @@ export default async function handler(req, res) {
     }
     const r = await dg(`${DRIVE_API}/files/${file}?alt=media&supportsAllDrives=true`, tok, { headers: { 'Accept-Encoding': 'identity', ...(req.headers.range ? { Range: req.headers.range } : {}) } });
     res.status(r.status);
-    res.setHeader('Content-Type', meta.mimeType || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(meta.name || 'file')}`);
+    setFileHeaders(res, meta.mimeType, { name: meta.name || 'file' });
     res.setHeader('Cache-Control', kind === 'property' ? 'private, max-age=3600' : 'private, max-age=300');
     res.setHeader('Accept-Ranges', 'bytes');
     for (const h of ['content-length', 'content-range']) if (r.headers.get(h)) res.setHeader(h, r.headers.get(h));

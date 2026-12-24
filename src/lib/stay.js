@@ -2,7 +2,7 @@
 // Kept in this browser tab so pages open straight away: younger than 10 seconds it is used as it is (near-live); up to 30 minutes old it is
 // shown straight away and fetched again quietly. Cleared on sign-in and sign-out (clearStay). The door passcode is never kept.
 import { reactive } from 'vue';
-import { tcall } from '@/lib/tenant.js';
+import { tcall, syncPick } from '@/lib/tenant.js';
 import { bump } from '@/lib/live.js';
 
 const KEY = 'wb-stay', FRESH = 10 * 1000, STALE = 30 * 60 * 1000;
@@ -16,6 +16,8 @@ function fetchStay() {
     // Live data: redraw only when something changed (the tenant pages read stay.s directly)
     if (JSON.stringify(r.stay) !== JSON.stringify(stay.s)) { stay.s = r.stay; if (stay.at) bump(); }
     stay.at = Date.now();
+    const l = stay.s?.linked;
+    syncPick(l?.current || '', l?.bookings.find(x => x.id === l.current)?.bookingNo || '');
     try { const { door, ...rest } = stay.s || {}; sessionStorage.setItem(KEY, JSON.stringify({ s: rest, at: stay.at })); } catch { /* ignore */ }   // never keep the passcode
     return stay.s;
   }).finally(() => { pending = null; });

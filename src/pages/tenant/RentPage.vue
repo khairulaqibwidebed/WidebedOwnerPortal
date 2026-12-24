@@ -52,6 +52,11 @@
               <span class="rc-t"><b>{{ p.receipt.no }}</b> · {{ p.receipt.amount }}{{ p.months > 1 ? ` for ${p.months} months` : '' }}</span>
               <button type="button" class="link" :disabled="busy === p.receipt.no" @click="openReceipt(p.receipt.no)">{{ busy === p.receipt.no ? 'Opening…' : 'View' }}</button>
             </div>
+            <div class="rcpt" v-if="p.proof">
+              <span class="rc-badge clip" v-html="icon('clip', 15)"></span>
+              <span class="rc-t"><b>Your proof of payment</b></span>
+              <button type="button" class="link" :disabled="busy === p.proof" @click="openProof(p.proof)">{{ busy === p.proof ? 'Opening…' : 'View' }}</button>
+            </div>
           </div>
         </section>
         <p class="soft small none" v-else>No payments yet.</p>
@@ -65,6 +70,7 @@
 <script>
 import Loader from '@/components/Loader.vue';
 import Viewer from '@/components/Viewer.vue';
+import { proofItems } from '@/lib/proof.js';
 import { tcall } from '@/lib/tenant.js';
 import { live } from '@/lib/live.js';
 import { rm, dmy } from '@/lib/format.js';
@@ -126,7 +132,16 @@ export default {
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       this.view = { url, items: [{ name, mimeType: 'application/pdf', url }] };
     },
-    closeView() { if (this.view) URL.revokeObjectURL(this.view.url); this.view = null; },
+    closeView() { if (this.view?.url) URL.revokeObjectURL(this.view.url); this.view = null; },
+    async openProof(payId) {
+      if (this.demo) return;
+      this.busy = payId; this.pdfError = '';
+      try { const items = proofItems((await tcall('proof', { payId })).files); this.closeView(); this.view = { items }; }
+      catch (e) {
+        if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } });
+        this.pdfError = `Your file could not be opened just now: ${e.message || e}`;
+      } finally { this.busy = ''; }
+    },
     async openInvoice() {
       if (this.demo) return;
       this.busy = 'inv'; this.pdfError = '';
@@ -174,6 +189,7 @@ export default {
 .p2 { margin-top: 3px; color: var(--mute); font-size: 13.5px; }
 .rcpt { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 12px; border-radius: 12px; background: var(--bg); }
 .rc-badge { font-size: 11px; font-weight: 800; color: var(--accent-ink); background: var(--tint); border-radius: 8px; padding: 4px 6px; }
+.rc-badge.clip { display: inline-flex; padding: 3px 5px; }
 .rc-t { flex: 1; min-width: 0; font-size: 13.5px; }
 .link { border: 0; background: none; padding: 4px; color: var(--accent-ink); font: 700 14px var(--font); cursor: pointer; }
 .none { text-align: center; margin: 0; }

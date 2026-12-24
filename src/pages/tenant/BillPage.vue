@@ -63,7 +63,15 @@
 
         <section class="card pad" v-if="b.payments.length">
           <b class="sec">Payments</b>
-          <div class="kv" v-for="(p, i) in b.payments" :key="i"><span>{{ dmy(p.date) }}{{ p.mode ? ' · ' + p.mode : '' }}<span class="tag sm" :class="p.status === 'Paid' ? 'green' : p.status === 'Rejected' ? 'coral' : 'amber'">{{ p.status }}</span><small class="pay-why" v-if="p.reason">{{ p.reason }}</small></span><span class="num">{{ rm(p.amount) }}</span></div>
+          <template v-for="(p, i) in b.payments" :key="i">
+            <div class="kv"><span>{{ dmy(p.date) }}{{ p.mode ? ' · ' + p.mode : '' }}<span class="tag sm" :class="p.status === 'Paid' ? 'green' : p.status === 'Rejected' ? 'coral' : 'amber'">{{ p.status }}</span><small class="pay-why" v-if="p.reason">{{ p.reason }}</small></span><span class="num">{{ rm(p.amount) }}</span></div>
+            <div class="rcpt" v-if="p.proof">
+              <span class="rc-badge clip" v-html="icon('clip', 15)"></span>
+              <span class="rc-t"><b>Your proof of payment</b></span>
+              <button type="button" class="link" :disabled="busy === p.proof" @click="openProof(p.proof)">{{ busy === p.proof ? 'Opening…' : 'View' }}</button>
+            </div>
+          </template>
+          <p class="err small" v-if="pdfError && !(b.receipts && b.receipts.length)">{{ pdfError }}</p>
         </section>
       </div>
     </Loader>
@@ -75,6 +83,7 @@
 <script>
 import Loader from '@/components/Loader.vue';
 import Viewer from '@/components/Viewer.vue';
+import { proofItems } from '@/lib/proof.js';
 import { tcall } from '@/lib/tenant.js';
 import { live } from '@/lib/live.js';
 import { rm, dmy } from '@/lib/format.js';
@@ -124,6 +133,15 @@ export default {
         this.pdfError = `The receipt could not be opened just now: ${e.message || e}`;
       } finally { this.busy = ''; }
     },
+    async openProof(payId) {
+      if (this.demo) return;
+      this.busy = payId; this.pdfError = '';
+      try { const items = proofItems((await tcall('proof', { payId })).files); this.view = { items, start: 0 }; }
+      catch (e) {
+        if (e.signedOut) return this.$router.replace({ path: '/t/login', query: { note: e.code || 'signin' } });
+        this.pdfError = `Your file could not be opened just now: ${e.message || e}`;
+      } finally { this.busy = ''; }
+    },
     typeOf(f) { return f.mimeType === 'application/pdf' ? 'PDF' : /^video\//.test(f.mimeType) ? 'Video' : (f.name.split('.').pop() || 'File').toUpperCase(); },
     sizeOf(n) { return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`; },
     async load() {
@@ -164,4 +182,8 @@ export default {
 .icon-btn:hover { background: var(--tint-2); }
 .tag.sm { padding: 2px 8px; font-size: 11.5px; margin-left: 8px; vertical-align: 1px; }
 .back { justify-self: start; }
+.rcpt { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; padding: 9px 12px; border-radius: 12px; background: var(--bg); }
+.rc-badge { display: inline-flex; color: var(--accent-ink); background: var(--tint); border-radius: 8px; padding: 3px 5px; }
+.rc-t { flex: 1; min-width: 0; font-size: 13.5px; }
+.link { border: 0; background: none; padding: 4px; color: var(--accent-ink); font: 700 14px var(--font); cursor: pointer; }
 </style>

@@ -67,7 +67,7 @@ async function photoFolder(tok, b, rid, month, create) {
 // Opens a Drive upload for one photo. Sending back the rid / month / sig it gave adds to the same folder.
 export async function issuePhoto(b, body, origin) {
   const mime = String(body.mimeType || ''), size = Number(body.size);
-  if (!/^image\/[a-z0-9.+-]+$/i.test(mime)) throw new HttpError(400, 'Photos only, please.');
+  if (!/^image\/(?!svg)[a-z0-9.+-]+$/i.test(mime)) throw new HttpError(400, 'Photos only, please.');
   if (!(size > 0) || size > MAX_BYTES) throw new HttpError(400, 'That photo is too big (10 MB at most).');
   if (openCount(await mine(b)) >= MAX_OPEN) throw new HttpError(400, `You already have ${MAX_OPEN} issues open. Please contact Widebed about anything urgent.`);
   const old = given(b, body), rid = old?.rid || randomBytes(10).toString('hex'), month = old?.month || monthFolder();

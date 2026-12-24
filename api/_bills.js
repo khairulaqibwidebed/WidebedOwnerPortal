@@ -45,7 +45,7 @@ async function ctx(b) {
   const [bills, pays] = await Promise.all([
     query(k, 'utilityBills', [['bookingId', 'EQUAL', b.id]], 200),
     query(k, 'offlinePayments', [['bookingId', 'EQUAL', b.id]], 500, ['status', 'tenantBills', 'billIds', 'parts', 'amount', 'date', 'mode', 'createdAt', 'rejectReason', 'verifiedDate',
-      'forMonth', 'receiptNo', 'tenantRent'])]);
+      'forMonth', 'receiptNo', 'tenantRent', 'source', 'docsLink'])]);
   const list = bills.map(billOf).filter(x => x.total > 0)
     .sort((x, y) => firstDate(y).localeCompare(firstDate(x)) || String(y.lodgedAt).localeCompare(String(x.lodgedAt)));
   // A portal payment not yet linked (Checked links it, and then the bill's own paid amount shows it)
@@ -57,6 +57,8 @@ async function ctx(b) {
     .sort((p, q) => String(q.verifiedDate || q.date || '').localeCompare(String(p.verifiedDate || p.date || '')));
   return { k, list, held, waiting, pays, rejected, rent: rentState(b, pays) };
 }
+// A payment the tenant sent from the portal: they may open what they attached (proofFiles below)
+export const proofId = p => (p.source === 'tenantPortal' && p.docsLink ? p.id : '');
 const billPart = (p, id) => r2(p.tenantBills.filter(t => t.billId === id).reduce((a, t) => a + (Number(t.amount) || 0), 0));
 const rejText = p => String(p.rejectReason || '').slice(0, 500);
 
@@ -105,7 +107,7 @@ function paidHistory(c) {
     const rent = rentPaidBy(c.rent, p), bills = billItems(p);
     rent.forEach(x => seenRent.add(x.key)); bills.forEach(x => seenBill.add(x.bill.id));
     const items = [...rent.map(x => ({ type: 'rent', ...x })), ...bills.map(x => ({ type: 'bill', id: x.bill.id, kind: x.bill.lines[0]?.kind || '', label: label(x.bill), ...span(x.bill), amount: x.amount }))];
-    return items.length ? { id: p.id, date: p.date || '', mode: p.mode || '', amount: r2(p.amount), receiptNo: p.receiptNo || '', items } : null;
+    return items.length ? { id: p.id, date: p.date || '', mode: p.mode || '', amount: r2(p.amount), receiptNo: p.receiptNo || '', proof: proofId(p), items } : null;
   }).filter(Boolean).sort((p, q) => String(q.date).localeCompare(String(p.date)));
   const otherRent = (c.rent?.months || []).filter(m => m.state === 'paid' && !seenRent.has(m.key)).map(m => ({ type: 'rent', key: m.key, label: m.label, from: m.from, to: m.to, amount: m.due }));
   const otherBills = c.list.filter(x => x.status === 'paid' && !seenBill.has(x.id)).map(x => ({ type: 'bill', id: x.id, kind: x.lines[0]?.kind || '', label: label(x), ...span(x), amount: x.total }));
@@ -124,7 +126,7 @@ function checkingList(c) {
     const bills = billParts.map(t => ({ bill: c.list.find(x => x.id === t?.billId), amount: r2(t?.amount) })).filter(x => x.bill && x.amount > 0);
     const items = [...rentPaidBy(c.rent, p).map(x => ({ type: 'rent', ...x })),
       ...bills.map(x => ({ type: 'bill', id: x.bill.id, kind: x.bill.lines[0]?.kind || '', label: label(x.bill), ...span(x.bill), amount: x.amount }))];
-    return items.length ? { id: p.id, date: p.date || '', mode: p.mode || '', amount: r2(p.amount), items } : null;
+    return items.length ? { id: p.id, date: p.date || '', mode: p.mode || '', amount: r2(p.amount), proof: proofId(p), items } : null;
   }).filter(Boolean).sort((p, q) => String(q.date).localeCompare(String(p.date)));
 }
 
@@ -156,13 +158,13 @@ export async function billSlip(b, body, origin) {
   if (!METHODS[method]) throw new HttpError(400, 'Choose how you paid: QR or bank transfer.');
   picked(c, ids, keys); rentPicked(c.rent, keys);
   const mime = String(body.mimeType || '');
-  if (!/^image\/[a-z0-9.+-]+$/i.test(mime) && mime !== 'application/pdf') throw new HttpError(400, 'Upload a picture or PDF of your receipt.');
-  if (Number(body.size) > 10 * 1024 * 1024) throw new HttpError(400, 'That file is too big (10 MB at most).');
+  if (!/^image\/(?!svg)[a-z0-9.+-]+$/i.test(mime) && mime !== 'application/pdf') throw new HttpError(400, 'Upload a picture or PDF of your receipt.');
+  if (!(Number(body.size) > 0) || Number(body.size) > 10 * 1024 * 1024) throw new HttpError(400, 'That file is too big (10 MB at most).');
   const again = PAY_ID.test(String(body.payId || '')) && MONTH_OK.test(String(body.month || '')) && String(body.sig || '') === signPay(b.id, body.payId, body.month, ids, method, keys);
   const payId = again ? String(body.payId) : newId(), month = again ? String(body.month) : monthFolder();
   const tok = await driveToken('finance'), folderId = await payFolder(tok, payId, payLabel(b, ids.length > 0, keys.length > 0), month);
   const s = await dg(`${UPLOAD}/files?uploadType=resumable&supportsAllDrives=true&fields=id`, tok, { method: 'POST',
-    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, ...(origin ? { Origin: origin } : {}) },
+    headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(Number(body.size)), ...(origin ? { Origin: origin } : {}) },
     body: JSON.stringify({ name: String(body.name || 'receipt').replace(/[\\/]/g, '_').slice(0, 120), parents: [folderId] }) });
   return { uploadUrl: s.headers.get('location'), payId, month, sig: signPay(b.id, payId, month, ids, method, keys) };
 }
@@ -232,11 +234,11 @@ export async function billDetail(b, body) {
   const linked = x.paymentIds.length ? c.pays.filter(p => x.paymentIds.includes(p.id)) : [];
   const partOf = p => r2((Array.isArray(p.parts) ? p.parts : []).filter(t => t?.type === 'utilities').flatMap(t => t.bills || []).filter(t => t?.billId === x.id).reduce((a, t) => a + (Number(t.amount) || 0), 0));
   const payments = [
-    ...linked.map(p => ({ date: p.date || '', amount: partOf(p), mode: p.mode || '', status: PAY_TEXT[p.status] || p.status || '', receiptNo: p.status === 'Checked' ? p.receiptNo || '' : '' })),
+    ...linked.map(p => ({ date: p.date || '', amount: partOf(p), mode: p.mode || '', status: PAY_TEXT[p.status] || p.status || '', receiptNo: p.status === 'Checked' ? p.receiptNo || '' : '', proof: proofId(p) })),
     ...c.waiting.filter(p => p.tenantBills.some(t => t.billId === x.id)).map(p => ({ date: p.date || '', mode: p.mode || '', status: 'Being checked',
-      amount: billPart(p, x.id) })),
+      amount: billPart(p, x.id), proof: proofId(p) })),
     ...c.rejected.filter(p => p.tenantBills.some(t => t.billId === x.id)).map(p => ({ date: p.date || '', mode: p.mode || '', status: 'Rejected',
-      reason: rejText(p), amount: billPart(p, x.id) }))
+      reason: rejText(p), amount: billPart(p, x.id), proof: proofId(p) }))
   ].filter(p => p.amount > 0).sort((p, q) => String(q.date).localeCompare(String(p.date)));
   let files = [], filesError = '';
   const folder = folderIdOf(x.driveFolder);
@@ -251,6 +253,31 @@ export async function billDetail(b, body) {
   // 15 Dec 2026: the RC receipts of the Checked payments on this bill
   const receipts = await receiptList(c.k, linked.filter(p => p.status === 'Checked').map(p => p.receiptNo)).catch(() => []);
   return { bill: { ...shown(c, x), payments, files, filesError, receipts } };
+}
+
+// ---------- the tenant's own proof of payment (23 Dec 2026) ----------
+// Only payments sent from the portal. The PMS tags every file staff upload (appProperties.pms) and staff add theirs after the
+// payment exists, so a file is the tenant's only when it has no tag AND was there when the payment was sent.
+export const signProof = (payId, fileId, exp) => createHmac('sha256', process.env.TENANT_SESSION_SECRET || '').update(`proof-file:${payId}:${fileId}:${exp}`).digest('base64url').slice(0, 32);
+export const isTenantFile = (f, sentAt) => !f.appProperties?.pms && /^(image\/(?!svg)[a-z0-9.+-]+|application\/pdf)$/i.test(f.mimeType || '')
+  && Date.parse(f.createdTime) <= Date.parse(sentAt) + 60000;
+export async function proofFiles(b, body) {
+  const c = await ctx(b), p = c.pays.find(x => x.id === String(body.payId || '') && proofId(x));
+  const folder = p ? folderIdOf(p.docsLink) : '';
+  if (!folder) throw new HttpError(404, 'There is no file to show for this payment.');
+  // The Accounting Drive; a receipt sent before the switch to it is on the company Drive
+  let files = [];
+  for (const acct of ['finance', 'main']) {
+    try {
+      const url = `${DRIVE_API}/files?q=${encodeURIComponent(`'${folder}' in parents and trashed=false`)}&fields=files(id,name,mimeType,size,createdTime,appProperties)&pageSize=20&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+      files = ((await (await dg(url, await driveToken(acct))).json()).files || []).filter(f => isTenantFile(f, p.createdAt));
+    } catch (e) { console.error('[tenant proof]', acct, e.message); }
+    if (files.length) break;
+  }
+  if (!files.length) throw new HttpError(404, 'There is no file to show for this payment.');
+  const exp = Date.now() + FILE_HOURS * 3600e3;
+  return { files: files.map(f => ({ name: f.name || 'File', mimeType: f.mimeType || '',
+    url: `/api/file?k=proof&id=${encodeURIComponent(p.id)}&f=${encodeURIComponent(f.id)}&e=${exp}&s=${signProof(p.id, f.id, exp)}` })) };
 }
 
 // ---------- rent (15 Dec 2026): one month's page, its invoice, and any receipt of this booking (api/_rent.js) ----------
