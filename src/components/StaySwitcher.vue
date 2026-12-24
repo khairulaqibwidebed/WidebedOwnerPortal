@@ -6,8 +6,8 @@
       <b>{{ name(cur) }}</b><span>Switch stay ({{ list.length }})<i v-html="icon('chev', 18)"></i></span></button>
     <button v-else type="button" class="sw-box" @click="show">
       <span><b>{{ name(cur) }}</b><small>You have {{ list.length }} stays</small></span><i class="btn sm">Switch</i></button>
-    <Teleport to="body">
-      <div v-if="open" class="cd" role="dialog" aria-modal="true" aria-label="Your stays" @click.self="close" @keydown.esc="close">
+    <Teleport to="body"><Transition name="sheet">
+      <div v-if="open" class="cd stays" role="dialog" aria-modal="true" aria-label="Your stays" @click.self="close" @keydown.esc="close">
         <div class="cd-card">
           <div class="cd-title">Your stays</div>
           <div class="opts">
@@ -20,7 +20,7 @@
           <button type="button" class="btn secondary" @click="close">Close</button>
         </div>
       </div>
-    </Teleport>
+    </Transition></Teleport>
   </template>
 </template>
 
@@ -68,4 +68,12 @@ export default {
 .opt { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1.5px #eee3dd; padding: 12px 14px; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .opt.on { background: var(--tint-2); box-shadow: 0 0 0 2px var(--brand); }
 .opt > span:first-child { flex: 1; min-width: 0; display: grid; }
+/* Phones: the sheet comes up from the bottom edge and goes back down; wider screens keep the popups' usual small rise */
+@media (max-width: 640px) {
+  .stays.sheet-enter-active .cd-card { transition: transform .32s var(--ease); }
+  .stays.sheet-leave-active .cd-card { transition: transform .2s var(--ease); }
+  .stays.sheet-leave-active { transition-duration: .2s; }
+  .stays.sheet-enter-from .cd-card, .stays.sheet-leave-to .cd-card { transform: translateY(100%); }
+}
+@media (prefers-reduced-motion: reduce) { .stays .cd-card { transition: none !important; } }
 </style>
